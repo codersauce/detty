@@ -24,6 +24,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      - name: Start building the image for the live check with ssh
+        run: nohup docker build --quiet --tag detty-ssh-test scripts/live_ssh > /dev/null 2>&1 &
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets
@@ -37,6 +39,7 @@ jobs:
           python3 scripts/live_tmux.py target/debug/detty
       - name: Live check with ssh
         run: |
+          # Waits for the build that started above, or uses its result.
           docker build --quiet --tag detty-ssh-test scripts/live_ssh
           docker run --rm --init --volume "$PWD/target/debug/detty:/detty:ro" \
             --volume "$PWD/scripts/live_ssh.sh:/live.sh:ro" detty-ssh-test bash /live.sh
