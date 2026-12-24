@@ -136,6 +136,7 @@ fn fact<T>(fact: &Fact<T>, value: impl FnOnce(&T) -> Value) -> Value {
             "certainty": certainty.as_str(),
         }),
         Answer::Unknown { why } => json!({ "answer": "unknown", "why": why }),
+        Answer::NotInTime { why } => json!({ "answer": "not in time", "why": why }),
         Answer::NotAsked { why } => json!({ "answer": "not asked", "why": why }),
     };
     object["evidence"] = fact

@@ -70,6 +70,7 @@ Every answer is a `Fact<T>`:
 pub enum Answer<T> {
     Known { value: T, certainty: Certainty },
     Unknown { why: String },   // we looked, and can't say
+    NotInTime { why: String }, // we asked, but it took too long: worth asking again
     NotAsked { why: String },  // we didn't look: turned off, no terminal, not built
 }
 
@@ -189,8 +190,13 @@ in the first version.
 
 ## Asking multiplexers
 
-All commands of one program share one time limit, half a second by default. A tmux
-or Rex that hangs costs that once, however many clients there are.
+All commands of one program share one time limit, one second by default and five for
+the `detty` command. A tmux or Rex that hangs costs that once, however many clients
+there are. The answer is then "not in time", which is not "unknown": it can change.
+
+detty itself needs about a millisecond. The rest is starting `rex`, about 50 to 70 ms
+each on a busy Mac, so its three commands run at the same time. `detect_quickly()`
+asks nobody: an editor starts with that, and gets the full report from a thread.
 
 **tmux.** One command lists all panes and clients. The pane is found through its
 first process, which is among our parents; `TMUX_PANE` is only used when the
@@ -263,7 +269,7 @@ clients, compares them with the report, and only detects everything again if
 something changed. It returns `None` when nothing did, so it is cheap enough to
 call often.
 
-detty installs no signal handlers and starts no threads. The program calls it
+detty installs no signal handlers and starts no threads of its own. The program calls it
 when it gains focus, is resized or resumes, and with a slow timer if it cares
 about a client that attaches with the same size. The program's own environment
 never changes after it starts, so it is not read as news.
@@ -397,3 +403,17 @@ Each step is one pull request, and usable by itself.
 
 CI is one small Linux job. The macOS part is tested by hand until macOS jobs are
 approved. The oldest supported Rust version is 1.88.
+
+## Checking a change
+
+```sh
+cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+python3 scripts/live_tmux.py target/debug/detty   # a real tmux on private sockets
+docker run --rm -v "$PWD":/src:ro -w /src -e CARGO_TARGET_DIR=/tmp/target rust:1.99 cargo test
+```
+
+Invented machines accept what we imagine. The live runs found what we didn't: made-up
+cell sizes, renamed client processes, missing variables, and an option of `rex` in
+the wrong place. So each step gets a live run before it is merged, and what it finds
+becomes a test. Not tried live yet: an ssh client, a Rex client over the network, a
+block on another machine's Rex server, WSL.

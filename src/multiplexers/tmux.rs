@@ -1,6 +1,6 @@
 //! tmux: lists the clients that show the session of a pane.
 
-use super::{Asker, Attached, Session, programs};
+use super::{Asker, Attached, Open, Session, programs};
 use crate::{
     environment::plain_text,
     identity,
@@ -21,7 +21,7 @@ pub(crate) fn ask<S: System>(
     asker: &Asker<'_, S>,
     viewpoint: &Viewpoint<'_, S>,
     server: Option<u32>,
-) -> Result<Session, String> {
+) -> Result<Session, Open> {
     let system = viewpoint.system();
     // The variable can be missing, or belong to another server.
     let from_variable = viewpoint
@@ -38,22 +38,21 @@ pub(crate) fn ask<S: System>(
     let executable = system
         .process(server)
         .and_then(|process| process.executable);
-    let output = asker.run(
-        Tmux,
-        &programs(executable, "tmux"),
-        &[
-            "-S",
-            &socket,
-            "list-panes",
-            "-a",
-            "-F",
-            PANE_FORMAT,
-            ";",
-            "list-clients",
-            "-F",
-            CLIENT_FORMAT,
-        ],
-    )?;
+    let list = [
+        "-S",
+        &socket,
+        "list-panes",
+        "-a",
+        "-F",
+        PANE_FORMAT,
+        ";",
+        "list-clients",
+        "-F",
+        CLIENT_FORMAT,
+    ];
+    let output = asker
+        .run(Tmux, &programs(executable, "tmux"), &[&list])
+        .remove(0)?;
     let pane = Pane {
         lineage: viewpoint.lineage(),
         variable: viewpoint.session_variable("TMUX_PANE"),
@@ -111,7 +110,7 @@ struct Pane {
     variable: Option<String>,
 }
 
-fn read(system: &impl System, output: &str, server: u32, pane: &Pane) -> Result<Session, String> {
+fn read(system: &impl System, output: &str, server: u32, pane: &Pane) -> Result<Session, Open> {
     let mut version = None;
     // A window can be linked into several sessions.
     let mut by_process = Vec::new();
@@ -188,7 +187,7 @@ client|504|$1|||
 garbage
 ";
 
-    fn ask_for(lineage: &[u32], variable: Option<&str>) -> Result<Session, String> {
+    fn ask_for(lineage: &[u32], variable: Option<&str>) -> Result<Session, Open> {
         let pane = Pane {
             lineage: lineage.to_vec(),
             variable: variable.map(Into::into),

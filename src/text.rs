@@ -99,6 +99,7 @@ impl Page {
         let value = match fact.answer() {
             Answer::Known { value, certainty } => format!("{} ({certainty})", show(value)),
             Answer::Unknown { why } => format!("unknown: {why}"),
+            Answer::NotInTime { why } => format!("not in time: {why}"),
             Answer::NotAsked { why } => format!("not asked: {why}"),
         };
         self.line(label, &value);

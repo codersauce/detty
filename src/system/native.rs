@@ -65,27 +65,29 @@ impl System for RealSystem {
     fn run(
         &self,
         program: &str,
-        arguments: &[&str],
+        argument_lists: &[&[&str]],
         limit: Duration,
-    ) -> Result<String, CommandError> {
+    ) -> Vec<Result<String, CommandError>> {
         let deadline = Instant::now() + limit;
-        let mut child = Command::new(program)
-            .args(arguments)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|error| match error.kind() {
-                ErrorKind::NotFound => CommandError::NotFound,
-                _ => CommandError::Failed,
-            })?;
-        let output = finish(&mut child, deadline);
-        if output.is_err() {
-            // Our own child: stop it and collect it, so that no zombie stays.
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        output
+        // All start first. Reading one after the other is enough: a program that
+        // has more to say than fits in its pipe waits for its turn.
+        let children: Vec<_> = argument_lists
+            .iter()
+            .map(|arguments| start(program, arguments))
+            .collect();
+        children
+            .into_iter()
+            .map(|child| {
+                let mut child = child?;
+                let output = finish(&mut child, deadline);
+                if output.is_err() {
+                    // Our own child: stop it and collect it, so no zombie stays.
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+                output
+            })
+            .collect()
     }
 
     fn read_file(&self, path: &str) -> Option<String> {
@@ -163,6 +165,19 @@ fn window_size_of(descriptor: libc::c_int) -> Option<WindowSize> {
         pixel_width: size.ws_xpixel,
         pixel_height: size.ws_ypixel,
     })
+}
+
+fn start(program: &str, arguments: &[&str]) -> Result<Child, CommandError> {
+    Command::new(program)
+        .args(arguments)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| match error.kind() {
+            ErrorKind::NotFound => CommandError::NotFound,
+            _ => CommandError::Failed,
+        })
 }
 
 /// Reads all output and waits for the end, both before the deadline.
@@ -504,25 +519,41 @@ mod tests {
         thread::sleep(Duration::from_secs(10));
     }
 
+    fn run_scripts(scripts: &[&str], limit: Duration) -> Vec<Result<String, CommandError>> {
+        let lists: Vec<[&str; 2]> = scripts.iter().map(|script| ["-c", *script]).collect();
+        let lists: Vec<&[&str]> = lists.iter().map(<[&str; 2]>::as_slice).collect();
+        RealSystem.run("sh", &lists, limit)
+    }
+
     #[test]
-    fn a_command_gives_its_output() {
-        let run = |script| RealSystem.run("sh", &["-c", script], Duration::from_secs(10));
-        assert_eq!(run("echo one; echo two"), Ok("one\ntwo\n".into()));
-        assert_eq!(run("echo one; exit 1"), Err(CommandError::Failed));
+    fn each_command_gives_its_output() {
+        // The first one prints more than fits in a pipe.
+        let scripts = [
+            "yes | head -c 300000",
+            "echo one; echo two",
+            "echo one; exit 1",
+        ];
+        let results = run_scripts(&scripts, Duration::from_secs(20));
+        assert_eq!(results[0].as_ref().map(String::len), Ok(300_000));
         assert_eq!(
-            RealSystem.run("detty-no-such-program", &[], Duration::from_secs(1)),
-            Err(CommandError::NotFound)
+            results[1..],
+            [Ok("one\ntwo\n".into()), Err(CommandError::Failed)]
+        );
+        assert_eq!(
+            RealSystem.run("detty-no-such-program", &[&[]], Duration::from_secs(1)),
+            [Err(CommandError::NotFound)]
         );
     }
 
     #[test]
-    fn a_command_that_hangs_is_stopped() {
+    fn commands_that_hang_are_stopped_together() {
         // The second one closes its output and stays.
-        for script in ["exec sleep 20", "exec sleep 20 >&-"] {
-            let start = Instant::now();
-            let result = RealSystem.run("sh", &["-c", script], Duration::from_millis(100));
-            assert_eq!(result, Err(CommandError::TimedOut));
-            assert!(start.elapsed() < Duration::from_secs(10));
-        }
+        let start = Instant::now();
+        let results = run_scripts(
+            &["exec sleep 20", "exec sleep 20 >&-"],
+            Duration::from_millis(100),
+        );
+        assert_eq!(results, [const { Err(CommandError::TimedOut) }; 2]);
+        assert!(start.elapsed() < Duration::from_secs(10));
     }
 }

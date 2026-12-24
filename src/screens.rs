@@ -8,7 +8,7 @@ use crate::{
         Claims, Fact, Source,
     },
     layers, locality,
-    multiplexers::{Asker, Attached, Session, rex, tmux},
+    multiplexers::{Asker, Attached, Open, Session, rex, tmux},
     programs::{Recognised, Role},
     report::{Container, Host, Layer, Locality, Multiplexer, MultiplexerKind, Overall, Screen},
     system::System,
@@ -24,12 +24,6 @@ pub(crate) struct Surroundings {
     pub(crate) inside: Option<Multiplexer>,
     /// The screens from there on.
     pub(crate) screens: Fact<Vec<Screen>>,
-}
-
-/// Why nobody told who is attached.
-enum Open {
-    Unknown(String),
-    NotAsked(String),
 }
 
 /// Looks around, one multiplexer at a time.
@@ -149,6 +143,7 @@ impl<'a, S: System> Explorer<'a, S> {
                 screens.decide("nobody was asked")
             }
             Err(Open::Unknown(why)) => screens.decide(&why),
+            Err(Open::NotInTime(why)) => screens.not_in_time(why),
             Err(Open::NotAsked(why)) => screens.not_asked(why),
         };
         Surroundings { inside, screens }
@@ -170,15 +165,14 @@ impl<'a, S: System> Explorer<'a, S> {
             return Err(Open::NotAsked("asking multiplexers is turned off".into()));
         }
         let server = ancestor.map(|found| found.process);
-        let session = if kind == MultiplexerKind::Tmux {
+        if kind == MultiplexerKind::Tmux {
             tmux::ask(self.asker, viewpoint, server)
         } else {
             let executable = server
                 .and_then(|server| viewpoint.system().process(server))
                 .and_then(|process| process.executable);
             rex::ask(self.asker, viewpoint, executable)
-        };
-        session.map_err(Open::Unknown)
+        }
     }
 
     fn screens_of(&self, clients: Vec<Attached>, level: usize) -> Vec<Screen> {
@@ -229,7 +223,8 @@ fn continue_path(around: Surroundings) -> Vec<Screen> {
 fn open_screen(path: Vec<Layer>, locality: Fact<Locality>) -> Screen {
     Screen {
         path,
-        shares_files: Claims::new().decide("it isn't known where the terminal is"),
+        shares_files: locality
+            .and_then(|_, _| Claims::new().decide("it isn't known where the terminal is")),
         locality,
     }
 }
