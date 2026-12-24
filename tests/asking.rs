@@ -5,7 +5,7 @@ use detty::{
     Answer, Certainty, Detector, Layer, Locality, MultiplexerKind, Overall, Report, Screen,
     TerminalKind,
     json::{self, Privacy},
-    system::{CommandError, FakeSystem},
+    system::{CommandError, FakeSystem, TcpConnection},
 };
 
 const SERVER: u32 = 900;
@@ -300,5 +300,74 @@ fn a_program_directly_in_rex_is_shown_by_its_app() {
         panic!("the path must end at a terminal");
     };
     assert_eq!(terminal.kind.value(), Some(&TerminalKind::Rex));
+    assert_eq!(report.locality.value(), Some(&Overall::Local));
+}
+
+/// A login from an ssh client on the same machine, whose parents are given.
+fn login_from_here(system: FakeSystem, parents: &[&str]) -> FakeSystem {
+    let programs = [&["ssh"], parents].concat();
+    system
+        .parents(&["zsh", "sshd-session"])
+        .variable("SSH_CONNECTION", "::1 50000 ::1 22")
+        .processes(500, &programs)
+        .tcp_connection(
+            500,
+            TcpConnection {
+                local: "[::1]:50000".parse().expect("an address"),
+                remote: "[::1]:22".parse().expect("an address"),
+            },
+        )
+}
+
+#[test]
+fn ssh_to_the_same_machine_leads_to_the_terminal_of_the_client() {
+    let report = detect(login_from_here(FakeSystem::mac(), &["zsh", "ghostty"]));
+    let screens = report.screens.value().expect("one screen");
+    let [screen] = &screens[..] else {
+        panic!("one screen, not {screens:#?}");
+    };
+    assert!(matches!(
+        &screen.path[..],
+        [Layer::Connection(_), Layer::Terminal(_)]
+    ));
+    assert_eq!(report.locality.value(), Some(&Overall::Local));
+    // The connection can be shared with another ssh client.
+    assert_eq!(report.locality.certainty(), Some(Certainty::Likely));
+}
+
+#[test]
+fn ssh_inside_ssh_is_as_remote_as_the_first_one() {
+    let system = login_from_here(FakeSystem::linux(), &["bash", "sshd"]).process_variable(
+        500,
+        "SSH_CONNECTION",
+        "192.0.2.7 40000 198.51.100.1 22",
+    );
+    assert_eq!(detect(system).locality.value(), Some(&Overall::Remote));
+}
+
+#[test]
+fn an_ssh_client_without_a_terminal_says_nothing() {
+    // As for a tunnel in the background.
+    let report = detect(login_from_here(FakeSystem::linux(), &[]));
+    assert_eq!(report.locality.value(), None);
+}
+
+#[test]
+fn ssh_from_a_rex_block_leads_to_the_rex_app() {
+    let system = login_from_here(with_rex(FakeSystem::mac()), &["zsh", "rex"])
+        .process_variable(500, "REX_SERVER", "unix:///run/rex.sock")
+        .process_variable(500, "REX_BLOCK", "b1");
+    let report = detect(system);
+    let [screen] = screens(&report) else {
+        panic!("one screen, not {:#?}", report.screens);
+    };
+    assert!(matches!(
+        &screen.path[..],
+        [
+            Layer::Connection(_),
+            Layer::Multiplexer(_),
+            Layer::Terminal(_)
+        ]
+    ));
     assert_eq!(report.locality.value(), Some(&Overall::Local));
 }

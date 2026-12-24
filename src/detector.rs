@@ -116,7 +116,8 @@ impl<S: System> Detector<S> {
     }
 
     /// Like [`detect`](Self::detect), but asks nobody. This takes about a
-    /// millisecond, so a program can start with it and get the rest later:
+    /// millisecond, or some more after an ssh login from the same machine, so a
+    /// program can start with it and get the rest later:
     ///
     /// ```
     /// let detector = detty::Detector::new();

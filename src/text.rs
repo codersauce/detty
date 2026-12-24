@@ -37,7 +37,18 @@ pub(crate) fn report(report: &Report, privacy: Privacy) -> String {
     }
 
     page.heading("Is the screen on this machine?");
-    page.fact("all screens", &report.locality, ToString::to_string);
+    let only_screen = report
+        .screens
+        .value()
+        .and_then(|screens| match &screens[..] {
+            [screen] => Some(screen),
+            _ => None,
+        });
+    page.answer("all screens", &report.locality, ToString::to_string);
+    // The evidence of the only screen is above, except if a user decided.
+    if only_screen.is_none_or(|one| one.locality.evidence() != report.locality.evidence()) {
+        page.evidence(&report.locality);
+    }
 
     page.heading("The terminal can do");
     let can = &report.capabilities;
@@ -96,6 +107,11 @@ impl Page {
     }
 
     fn fact<T>(&mut self, label: &str, fact: &Fact<T>, show: impl FnOnce(&T) -> String) {
+        self.answer(label, fact, show);
+        self.evidence(fact);
+    }
+
+    fn answer<T>(&mut self, label: &str, fact: &Fact<T>, show: impl FnOnce(&T) -> String) {
         let value = match fact.answer() {
             Answer::Known { value, certainty } => format!("{} ({certainty})", show(value)),
             Answer::Unknown { why } => format!("unknown: {why}"),
@@ -103,6 +119,9 @@ impl Page {
             Answer::NotAsked { why } => format!("not asked: {why}"),
         };
         self.line(label, &value);
+    }
+
+    fn evidence<T>(&mut self, fact: &Fact<T>) {
         for evidence in fact.evidence() {
             let mark = match evidence.stance {
                 Stance::For => '+',

@@ -1,7 +1,7 @@
 //! Everything detection reads from the outside goes through [`System`], so a
 //! test can describe a machine instead of depending on the one it runs on.
 
-use std::time::Duration;
+use std::{net::SocketAddr, time::Duration};
 
 mod fake;
 #[allow(unsafe_code)]
@@ -35,6 +35,15 @@ pub struct Process {
     pub name: String,
     /// The path of the executable, if it can be read.
     pub executable: Option<String>,
+}
+
+/// One end of an open TCP connection. IPv4 addresses are never written as IPv6.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TcpConnection {
+    /// The address and port of this end.
+    pub local: SocketAddr,
+    /// The address and port of the other end.
+    pub remote: SocketAddr,
 }
 
 /// Why a command gave no answer.
@@ -75,6 +84,10 @@ pub trait System {
     fn process_variable(&self, id: u32, name: &str) -> Option<String>;
     /// The command line of another process, with its name first.
     fn process_arguments(&self, id: u32) -> Option<Vec<String>>;
+    /// All processes of the user that runs this program.
+    fn own_processes(&self) -> Vec<Process>;
+    /// The open TCP connections of a process. None if they can't be read.
+    fn tcp_connections(&self, id: u32) -> Vec<TcpConnection>;
     /// The ID of the user that runs this program.
     fn user_id(&self) -> u32;
     /// Runs a program once for each list of arguments, all at the same time and

@@ -17,12 +17,16 @@ use crate::{
     viewpoint::Viewpoint,
 };
 
+const FROM_HERE_OR_TUNNEL: &str =
+    "this connection comes from this machine itself, or through a tunnel that ends here";
+
 /// Decides from the parents of a process, and else from its variables.
 pub(crate) fn of_process<S: System>(
     viewpoint: &Viewpoint<'_, S>,
     host: &Host,
     ancestry: &Ancestry,
     login: Option<SshLogin>,
+    other_end: Option<&str>,
 ) -> Fact<Locality> {
     let subject = viewpoint.subject();
     let mut claims = Claims::new();
@@ -69,8 +73,11 @@ pub(crate) fn of_process<S: System>(
                     claims.note(Source::ProcessTree, seen);
                     claims.note(
                         Source::Environment,
-                        "both ends have the same address: this machine, or a tunnel that ends here",
+                        format!("{} has the same address at both ends", login.variable),
                     );
+                    if let Some(other_end) = other_end {
+                        claims.note(Source::ProcessTree, other_end);
+                    }
                 }
                 Some(login) if login.peer.is_some() => {
                     claims.claim(Locality::Remote, Certain, Source::ProcessTree, seen);
@@ -89,6 +96,9 @@ pub(crate) fn of_process<S: System>(
             claims.note(Source::ProcessTree, ancestry.end.describe());
             claim_from_environment(viewpoint, host, login, &mut claims);
         }
+    }
+    if login.is_some_and(|login| login.same_address) {
+        return claims.decide(FROM_HERE_OR_TUNNEL);
     }
     claims.decide(match ancestry.end {
         End::HiddenParent => "not all parents can be seen from here",

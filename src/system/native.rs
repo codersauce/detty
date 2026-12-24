@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::{CommandError, Platform, Process, System, WindowSize};
+use super::{CommandError, Platform, Process, System, TcpConnection, WindowSize};
 
 /// Files that detection reads are tiny; anything longer is cut off here.
 const MAX_FILE_BYTES: u64 = 64 * 1024;
@@ -55,6 +55,17 @@ impl System for RealSystem {
 
     fn process_arguments(&self, id: u32) -> Option<Vec<String>> {
         processes::arguments(id)
+    }
+
+    fn own_processes(&self) -> Vec<Process> {
+        processes::own(self.user_id())
+            .into_iter()
+            .filter_map(processes::read)
+            .collect()
+    }
+
+    fn tcp_connections(&self, id: u32) -> Vec<TcpConnection> {
+        processes::tcp_connections(id)
     }
 
     fn user_id(&self) -> u32 {
@@ -242,9 +253,14 @@ fn text_until_nul(bytes: &[u8]) -> String {
 
 #[cfg(target_os = "linux")]
 mod processes {
-    use std::{fs, io::Read};
+    use std::{
+        fs,
+        io::Read,
+        net::{IpAddr, SocketAddr},
+        os::unix::fs::MetadataExt,
+    };
 
-    use super::{Process, RealSystem, System};
+    use super::{Process, RealSystem, System, TcpConnection};
 
     const MAX_BYTES: u64 = 4 * 1024 * 1024;
 
@@ -289,6 +305,77 @@ mod processes {
         })
     }
 
+    pub(super) fn own(user: u32) -> Vec<u32> {
+        let Ok(entries) = fs::read_dir("/proc") else {
+            return Vec::new();
+        };
+        entries
+            .flatten()
+            .filter(|entry| entry.metadata().is_ok_and(|data| data.uid() == user))
+            .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
+            .collect()
+    }
+
+    pub(super) fn tcp_connections(id: u32) -> Vec<TcpConnection> {
+        let Ok(descriptors) = fs::read_dir(format!("/proc/{id}/fd")) else {
+            return Vec::new();
+        };
+        let sockets: Vec<String> = descriptors
+            .flatten()
+            .filter_map(|entry| {
+                fs::read_link(entry.path())
+                    .ok()?
+                    .into_os_string()
+                    .into_string()
+                    .ok()
+            })
+            .filter_map(|link| Some(link.strip_prefix("socket:[")?.strip_suffix(']')?.to_owned()))
+            .collect();
+        ["tcp", "tcp6"]
+            .iter()
+            .filter_map(|table| read_all(&format!("/proc/{id}/net/{table}")))
+            .flat_map(|bytes| {
+                String::from_utf8_lossy(&bytes)
+                    .lines()
+                    .filter_map(|line| parse_connection(line, &sockets))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    /// `number: local remote state queues timer retransmits user timeout inode …`
+    fn parse_connection(line: &str, sockets: &[String]) -> Option<TcpConnection> {
+        const ESTABLISHED: &str = "01";
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        let is_wanted = *fields.get(3)? == ESTABLISHED
+            && sockets
+                .iter()
+                .any(|socket| fields.get(9) == Some(&socket.as_str()));
+        is_wanted.then_some(())?;
+        Some(TcpConnection {
+            local: parse_end(fields.get(1)?)?,
+            remote: parse_end(fields.get(2)?)?,
+        })
+    }
+
+    /// `0100007F:0016`. The address is made of words in the machine's own order.
+    fn parse_end(text: &str) -> Option<SocketAddr> {
+        let (address, port) = text.split_once(':')?;
+        let words: Option<Vec<[u8; 4]>> = (0..address.len())
+            .step_by(8)
+            .map(|start| u32::from_str_radix(address.get(start..start + 8)?, 16).ok())
+            .map(|word| word.map(u32::to_ne_bytes))
+            .collect();
+        let address = match words?.concat()[..] {
+            [a, b, c, d] => IpAddr::from([a, b, c, d]),
+            ref bytes => IpAddr::from(<[u8; 16]>::try_from(bytes).ok()?).to_canonical(),
+        };
+        Some(SocketAddr::new(
+            address,
+            u16::from_str_radix(port, 16).ok()?,
+        ))
+    }
+
     /// `ID (name) state parent …`. The name may itself contain parentheses.
     fn parse_stat(stat: &str) -> Option<(String, u32)> {
         let start = stat.find('(')?;
@@ -324,7 +411,9 @@ mod processes {
 
 #[cfg(target_os = "macos")]
 mod processes {
-    use super::{Process, text_until_nul};
+    use std::net::{IpAddr, SocketAddr};
+
+    use super::{Process, TcpConnection, text_until_nul};
 
     /// `NAME=value` entries with NUL after each. Only for the user's own
     /// processes, and not for system programs such as `/bin/zsh`.
@@ -442,6 +531,124 @@ mod processes {
         })
     }
 
+    pub(super) fn own(user: u32) -> Vec<u32> {
+        const PROC_UID_ONLY: u32 = 4;
+        // SAFETY: without a buffer, the call only returns the size it needs.
+        let size = unsafe { libc::proc_listpids(PROC_UID_ONLY, user, std::ptr::null_mut(), 0) };
+        // Some more, for processes that start meanwhile.
+        let mut ids = vec![0u32; usize::try_from(size).unwrap_or(0) / size_of::<u32>() + 64];
+        let size = libc::c_int::try_from(size_of_val(&ids[..])).unwrap_or(0);
+        // SAFETY: the pointer and size describe `ids`.
+        let written =
+            unsafe { libc::proc_listpids(PROC_UID_ONLY, user, ids.as_mut_ptr().cast(), size) };
+        ids.truncate(usize::try_from(written).unwrap_or(0) / size_of::<u32>());
+        ids.retain(|id| *id != 0);
+        ids
+    }
+
+    /// `struct socket_fdinfo` from `<sys/proc_info.h>`, as far as we need it.
+    #[repr(C)]
+    struct SocketInfo {
+        file_and_socket: [u64; 32],
+        kind: i32,
+        reserved: u32,
+        remote_port: i32,
+        local_port: i32,
+        generation: u64,
+        flags: [u32; 2],
+        /// 1 for IPv4 and 2 for IPv6.
+        version: u8,
+        time_to_live: u8,
+        more: u32,
+        remote: [u8; 16],
+        local: [u8; 16],
+        by_version: [u32; 4],
+        state: i32,
+        rest: [u32; 111],
+    }
+
+    const _: () = {
+        assert!(size_of::<SocketInfo>() == 792);
+        assert!(std::mem::offset_of!(SocketInfo, remote_port) == 264);
+        assert!(std::mem::offset_of!(SocketInfo, remote) == 296);
+        assert!(std::mem::offset_of!(SocketInfo, state) == 344);
+    };
+
+    pub(super) fn tcp_connections(id: u32) -> Vec<TcpConnection> {
+        let Ok(pid) = libc::c_int::try_from(id) else {
+            return Vec::new();
+        };
+        descriptors(pid)
+            .into_iter()
+            .filter_map(|descriptor| tcp_connection(pid, descriptor))
+            .collect()
+    }
+
+    /// The descriptors of a process that are sockets.
+    fn descriptors(pid: libc::c_int) -> Vec<libc::c_int> {
+        const PROX_FDTYPE_SOCKET: u32 = 2;
+        const MAX_DESCRIPTORS: usize = 4096;
+        let none = libc::proc_fdinfo {
+            proc_fd: 0,
+            proc_fdtype: 0,
+        };
+        let mut list = vec![none; MAX_DESCRIPTORS];
+        let size = libc::c_int::try_from(size_of_val(&list[..])).unwrap_or(0);
+        // SAFETY: the pointer and size describe `list`.
+        let written = unsafe {
+            libc::proc_pidinfo(
+                pid,
+                libc::PROC_PIDLISTFDS,
+                0,
+                list.as_mut_ptr().cast(),
+                size,
+            )
+        };
+        list.truncate(usize::try_from(written).unwrap_or(0) / size_of::<libc::proc_fdinfo>());
+        list.into_iter()
+            .filter(|one| one.proc_fdtype == PROX_FDTYPE_SOCKET)
+            .map(|one| one.proc_fd)
+            .collect()
+    }
+
+    fn tcp_connection(pid: libc::c_int, descriptor: libc::c_int) -> Option<TcpConnection> {
+        const PROC_PIDFDSOCKETINFO: libc::c_int = 3;
+        const SOCKINFO_TCP: i32 = 2;
+        const ESTABLISHED: i32 = 4;
+        let size = libc::c_int::try_from(size_of::<SocketInfo>()).ok()?;
+        // SAFETY: zeros are valid for all fields, and `info` has the layout and
+        // size this request fills in.
+        let info = unsafe {
+            let mut info: SocketInfo = std::mem::zeroed();
+            let written = libc::proc_pidfdinfo(
+                pid,
+                descriptor,
+                PROC_PIDFDSOCKETINFO,
+                (&raw mut info).cast(),
+                size,
+            );
+            (written == size).then_some(info)?
+        };
+        if info.kind != SOCKINFO_TCP || info.state != ESTABLISHED {
+            return None;
+        }
+        let end = |address: [u8; 16], port: i32| {
+            let address = if info.version & 1 != 0 {
+                let [.., a, b, c, d] = address;
+                IpAddr::from([a, b, c, d])
+            } else {
+                IpAddr::from(address).to_canonical()
+            };
+            // The port is in network order in the first two bytes.
+            let [high, low, ..] = port.to_ne_bytes();
+            SocketAddr::new(address, u16::from_be_bytes([high, low]))
+        };
+        Some(TcpConnection {
+            local: end(info.local, info.local_port),
+            remote: end(info.remote, info.remote_port),
+        })
+    }
+
     fn executable(pid: libc::c_int) -> Option<String> {
         let mut buffer = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
         let size = u32::try_from(buffer.len()).ok()?;
@@ -465,10 +672,20 @@ mod processes {
     pub(super) fn arguments(_id: u32) -> Option<Vec<String>> {
         None
     }
+
+    pub(super) fn own(_user: u32) -> Vec<u32> {
+        Vec::new()
+    }
+
+    pub(super) fn tcp_connections(_id: u32) -> Vec<super::TcpConnection> {
+        Vec::new()
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::net::{TcpListener, TcpStream};
+
     use super::*;
 
     #[test]
@@ -478,6 +695,31 @@ mod tests {
             .expect("own process");
         assert!(me.executable.is_some());
         assert!(RealSystem.process(me.parent).is_some());
+    }
+
+    #[test]
+    fn both_ends_of_a_connection_are_found() {
+        for address in ["127.0.0.1:0", "[::1]:0"] {
+            // A machine can be without IPv6.
+            let Ok(listener) = TcpListener::bind(address) else {
+                continue;
+            };
+            let server = listener.local_addr().expect("an address");
+            let stream = TcpStream::connect(server).expect("a connection");
+            let (accepted, client) = listener.accept().expect("the other end");
+            let found = RealSystem.tcp_connections(RealSystem.process_id());
+            for (local, remote) in [(client, server), (server, client)] {
+                let end = TcpConnection { local, remote };
+                assert!(found.contains(&end), "{end:?} in {found:?}");
+            }
+            drop((stream, accepted));
+        }
+    }
+
+    #[test]
+    fn this_process_is_among_the_users_own() {
+        let me = RealSystem.process_id();
+        assert!(RealSystem.own_processes().iter().any(|one| one.id == me));
     }
 
     #[test]

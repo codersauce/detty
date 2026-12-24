@@ -95,6 +95,10 @@ fn ssh_to_the_same_address_is_unknown() {
             .variable("SSH_CONNECTION", "127.0.0.1 50000 127.0.0.1 22"),
     );
     assert!(is_open(&report));
+    let Answer::Unknown { why } = report.locality.answer() else {
+        panic!("it must be unknown");
+    };
+    assert!(why.contains("this machine itself, or through a tunnel"));
 }
 
 #[test]

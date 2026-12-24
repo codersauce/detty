@@ -4,7 +4,7 @@ use std::{
     time::Duration,
 };
 
-use super::{CommandError, Platform, Process, System, WindowSize};
+use super::{CommandError, Platform, Process, System, TcpConnection, WindowSize};
 
 /// A machine described by a test.
 ///
@@ -27,6 +27,7 @@ pub struct FakeSystem {
     processes: HashMap<u32, Process>,
     process_variables: HashMap<(u32, String), String>,
     process_arguments: HashMap<u32, Vec<String>>,
+    tcp_connections: Vec<(u32, TcpConnection)>,
     commands: Vec<FakeCommand>,
     calls: Calls,
     files: HashMap<String, String>,
@@ -85,6 +86,7 @@ impl FakeSystem {
             processes: HashMap::new(),
             process_variables: HashMap::new(),
             process_arguments: HashMap::new(),
+            tcp_connections: Vec::new(),
             commands: Vec::new(),
             calls: Calls::default(),
             files: HashMap::new(),
@@ -189,6 +191,13 @@ impl FakeSystem {
         self
     }
 
+    /// Adds an open TCP connection of a process.
+    #[must_use]
+    pub fn tcp_connection(mut self, id: u32, connection: TcpConnection) -> Self {
+        self.tcp_connections.push((id, connection));
+        self
+    }
+
     /// Gives a result to the commands that contain all these words, where the
     /// first word is the program. The first match counts.
     #[must_use]
@@ -278,6 +287,18 @@ impl System for FakeSystem {
 
     fn process_arguments(&self, id: u32) -> Option<Vec<String>> {
         self.process_arguments.get(&id).cloned()
+    }
+
+    fn own_processes(&self) -> Vec<Process> {
+        self.processes.values().cloned().collect()
+    }
+
+    fn tcp_connections(&self, id: u32) -> Vec<TcpConnection> {
+        let connections = self.tcp_connections.iter();
+        connections
+            .filter(|(owner, _)| *owner == id)
+            .map(|(_, connection)| *connection)
+            .collect()
     }
 
     fn user_id(&self) -> u32 {
