@@ -99,6 +99,7 @@ fn read(block: &Value, clients: &Value, server: &Value) -> Result<Session, Open>
         .map(|client| Attached::App(app(client, server_shares_files)))
         .collect();
     Ok(Session {
+        passthrough: None,
         version: text(server, "/rex_version").and_then(plain_text),
         clients: apps,
     })

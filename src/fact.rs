@@ -49,6 +49,8 @@ pub enum Source {
     Multiplexer,
     /// The terminal, or the multiplexer in its place, that was asked.
     Terminal,
+    /// What is known about this kind of terminal.
+    KnownTerminals,
 }
 
 impl Source {
@@ -62,6 +64,7 @@ impl Source {
             Self::System => "system",
             Self::Multiplexer => "multiplexer",
             Self::Terminal => "terminal",
+            Self::KnownTerminals => "known terminals",
         }
     }
 }

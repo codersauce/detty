@@ -7,7 +7,8 @@ use std::{
 };
 
 use crate::{
-    report::MultiplexerKind,
+    fact::Fact,
+    report::{MultiplexerKind, Passthrough},
     system::{CommandError, System},
     viewpoint::Client,
 };
@@ -33,6 +34,8 @@ impl<T: Into<String>> From<T> for Open {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Session {
     pub(crate) version: Option<String>,
+    /// Whether it passes sequences on, if it tells.
+    pub(crate) passthrough: Option<Fact<Passthrough>>,
     pub(crate) clients: Vec<Attached>,
 }
 

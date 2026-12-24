@@ -177,3 +177,35 @@ fn one_of_the_two_names_for_true_color_is_enough() {
     let from_term = (Some(Colors::Palette256), Some(Hint));
     assert_eq!(color(b"\x1bP0+r524742\x1b\\"), from_term);
 }
+
+#[test]
+fn placeholders_come_from_the_reply_or_else_from_the_known_terminals() {
+    const IMAGES: &[u8] = b"\x1b_Gi=4207;OK\x1b\\";
+    let placeholders = |replies: &[&[u8]]| {
+        let (report, _) = ask(replies);
+        let fact = report.capabilities.kitty_placeholders;
+        (fact.value().copied(), fact.certainty())
+    };
+    let wezterm = b"\x1bP>|WezTerm 20240203\x1b\\";
+    let (yes, no) = (Some(Support::Yes), Some(Support::No));
+    // The answer of the terminal itself counts more than the table.
+    let told = b"\x1b_Gi=4208,e=T,U=1;OK\x1b\\";
+    assert_eq!(
+        placeholders(&[wezterm, IMAGES, told, DONE]),
+        (yes, Some(Certain))
+    );
+    assert_eq!(placeholders(&[wezterm, IMAGES, DONE]), (no, Some(Likely)));
+    let kitty = b"\x1bP>|kitty(0.45.0)\x1b\\";
+    assert_eq!(placeholders(&[kitty, IMAGES, DONE]), (yes, Some(Likely)));
+    assert_eq!(placeholders(&[IMAGES, DONE]), (None, None));
+    // Without Kitty images, there is nothing to place.
+    assert_eq!(placeholders(&[DONE]), (no, Some(Likely)));
+}
+
+#[test]
+fn iterm2_can_tell_points_and_draws_its_own_images() {
+    let (report, _) = ask(&[b"\x1bP>|iTerm2 3.6.0\x1b\\\x1b[6;17;8t", DONE]);
+    let can = &report.capabilities;
+    assert_eq!(can.cell.certainty(), Some(Hint));
+    assert_eq!(can.iterm2_images.value(), Some(&Support::Yes));
+}

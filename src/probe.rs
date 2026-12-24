@@ -6,7 +6,7 @@
 
 mod scanner;
 
-use scanner::{IMAGE_ID, Reply, Scanner, TRUE_COLOR_NAMES};
+use scanner::{FEATURE_ID, IMAGE_ID, Reply, Scanner, TRUE_COLOR_NAMES};
 
 use crate::{
     fact::{
@@ -14,7 +14,10 @@ use crate::{
         Claims, Fact, Source,
     },
     identity::{self, Name},
-    report::{CellSize, Colors, Layer, MultiplexerKind, Report, Screen, Support, TerminalKind},
+    quirks,
+    report::{
+        CellSize, Colors, Layer, Multiplexer, MultiplexerKind, Report, Support, TerminalKind,
+    },
 };
 
 /// Something the terminal can be asked.
@@ -25,6 +28,9 @@ pub enum Question {
     Name,
     /// Images with the Kitty protocol.
     KittyGraphics,
+    /// Placing Kitty images with Unicode characters. Few terminals know this
+    /// question yet.
+    KittyPlaceholders,
     /// The Kitty keyboard protocol.
     KittyKeyboard,
     /// The size of a cell in pixels.
@@ -39,9 +45,10 @@ pub enum Question {
 }
 
 impl Question {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Name,
         Self::KittyGraphics,
+        Self::KittyPlaceholders,
         Self::KittyKeyboard,
         Self::CellSize,
         Self::SynchronizedOutput,
@@ -55,6 +62,9 @@ impl Question {
             // One pixel that is checked and not kept.
             Self::KittyGraphics => {
                 format!("\x1b_Gi={IMAGE_ID},s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\")
+            }
+            Self::KittyPlaceholders => {
+                format!("\x1b_Ga=q,i={FEATURE_ID},e=T,U=1\x1b\\")
             }
             Self::KittyKeyboard => "\x1b[?u".into(),
             Self::CellSize => "\x1b[16t".into(),
@@ -75,7 +85,7 @@ pub enum Reaction {
     Confirmed,
     /// It answered, and no, it can't.
     Refused,
-    /// It answered later questions, but not this one.
+    /// It answered later questions, but not this one, or didn't understand it.
     Silent,
     /// The time was over. A reply can still arrive.
     Outstanding,
@@ -211,6 +221,11 @@ impl Probe {
         if question == Question::TrueColor && self.replies.contains(&Reply::TrueColor(true)) {
             return Reaction::Confirmed;
         }
+        if question == Question::KittyPlaceholders
+            && self.replies.contains(&Reply::KittyPlaceholders(None))
+        {
+            return Reaction::Silent;
+        }
         let answer = self
             .replies
             .iter()
@@ -219,6 +234,7 @@ impl Probe {
                 | (Question::KittyKeyboard, Reply::KittyKeyboard)
                 | (Question::Attributes, Reply::Attributes(_)) => Some(true),
                 (Question::TrueColor, Reply::TrueColor(known)) => Some(*known),
+                (Question::KittyPlaceholders, Reply::KittyPlaceholders(known)) => *known,
                 (Question::KittyGraphics, Reply::KittyGraphics(accepted)) => Some(*accepted),
                 (Question::CellSize, Reply::CellSize { width, height }) => {
                     Some(*width > 0 && *height > 0)
@@ -242,10 +258,36 @@ impl Probe {
             Some(why) => Fact::not_asked(why),
             None => support(asked.reaction(question)),
         };
-        let multiplexer = answering_multiplexer(report);
+        let name = self.replies.iter().find_map(|reply| match reply {
+            Reply::Name(Some(name)) => identity::parse(name),
+            _ => None,
+        });
+        if let Some(identity) = name {
+            add_name(report, identity.name, identity.version);
+        }
+        let nearest = nearest_name(report);
+        let name = nearest.as_ref().map(|(name, _)| *name);
+        let multiplexer = match name {
+            Some(Name::Multiplexer(kind)) => Some(kind),
+            _ => None,
+        };
         let can = &mut report.capabilities;
         can.kitty_graphics.weigh(support(Question::KittyGraphics));
         can.kitty_keyboard.weigh(support(Question::KittyKeyboard));
+        can.kitty_placeholders.weigh(match self.skipped {
+            Some(why) => Fact::not_asked(why),
+            None => placeholders(asked, nearest.as_ref()),
+        });
+        can.iterm2_images
+            .weigh(match name.and_then(quirks::iterm2_images) {
+                Some(support) => Fact::known(
+                    support,
+                    Likely,
+                    Source::KnownTerminals,
+                    "this kind of terminal is known for it",
+                ),
+                None => Claims::new().decide("it can't be asked, and nothing is known about it"),
+            });
         can.synchronized_output
             .weigh(support(Question::SynchronizedOutput));
         can.sixel.weigh(match self.skipped {
@@ -264,16 +306,9 @@ impl Probe {
                 && height > 0
             {
                 let size = CellSize { width, height };
-                can.cell.weigh(cell(size, multiplexer));
+                can.cell.weigh(cell(size, name));
                 break;
             }
-        }
-        let name = self.replies.iter().find_map(|reply| match reply {
-            Reply::Name(Some(name)) => identity::parse(name),
-            _ => None,
-        });
-        if let Some(identity) = name {
-            add_name(report, identity.name, identity.version);
         }
     }
 
@@ -304,18 +339,48 @@ impl Probe {
     }
 }
 
-/// The multiplexer that gets the questions, also at the other end of an ssh login.
-fn answering_multiplexer(report: &Report) -> Option<MultiplexerKind> {
-    let beyond_ssh = |screen: &'_ Screen| {
+/// Who gets the questions, also at the other end of an ssh login, and its version.
+fn nearest_name(report: &Report) -> Option<(Name, Option<String>)> {
+    let of_multiplexer = |found: &Multiplexer| {
+        let kind = Name::Multiplexer(*found.kind.value()?);
+        Some((kind, found.version.value().cloned()))
+    };
+    if let Some(nearest) = report.inside.first() {
+        return of_multiplexer(nearest);
+    }
+    report.screens.value()?.iter().find_map(|screen| {
         let mut path = screen.path.iter();
         match path.find(|layer| !matches!(layer, Layer::Connection(_)))? {
-            Layer::Multiplexer(multiplexer) => multiplexer.kind.value().copied(),
-            _ => None,
+            Layer::Multiplexer(multiplexer) => of_multiplexer(multiplexer),
+            Layer::Terminal(terminal) => {
+                let kind = Name::Terminal(*terminal.kind.value()?);
+                Some((kind, terminal.version.value().cloned()))
+            }
+            Layer::Connection(_) => None,
         }
-    };
-    match report.inside.first() {
-        Some(nearest) => nearest.kind.value().copied(),
-        None => report.screens.value()?.iter().find_map(beyond_ssh),
+    })
+}
+
+/// Few terminals know the question, so the table of known ones has to help.
+fn placeholders(asked: &Asked, nearest: Option<&(Name, Option<String>)>) -> Fact<Support> {
+    let reaction = asked.reaction(Question::KittyPlaceholders);
+    if matches!(reaction, Reaction::Confirmed | Reaction::Refused) {
+        return support(reaction);
+    }
+    match asked.reaction(Question::KittyGraphics) {
+        Reaction::Confirmed => {}
+        // Without Kitty images there is nothing to place.
+        other => return support(other),
+    }
+    match nearest.and_then(|(name, version)| quirks::placeholders(*name, version.as_deref())) {
+        Some(support) => Fact::known(
+            support,
+            Likely,
+            Source::KnownTerminals,
+            "it draws Kitty images, and this is known about its kind",
+        ),
+        None if reaction == Reaction::Outstanding => support(reaction),
+        None => Claims::new().decide("it draws Kitty images, but doesn't tell about this"),
     }
 }
 
@@ -323,15 +388,18 @@ fn told<T>(value: T, observation: &str) -> Fact<T> {
     Fact::known(value, Certain, Source::Terminal, observation)
 }
 
-fn cell(size: CellSize, multiplexer: Option<MultiplexerKind>) -> Fact<CellSize> {
+fn cell(size: CellSize, name: Option<Name>) -> Fact<CellSize> {
     let is_made_up = (size.width, size.height) == (16, 32);
-    let (certainty, observation) = match multiplexer {
-        None => (Certain, "it told the size of a cell"),
-        Some(MultiplexerKind::Tmux) if is_made_up => (
+    let (certainty, observation) = match name {
+        Some(Name::Multiplexer(MultiplexerKind::Tmux)) if is_made_up => (
             Hint,
             "tmux told 16x32, which it also says when it doesn't know",
         ),
-        Some(_) => (Likely, "the multiplexer told the size of a cell"),
+        Some(Name::Multiplexer(_)) => (Likely, "the multiplexer told the size of a cell"),
+        _ if quirks::tells_points(name) => {
+            (Hint, "it told the size of a cell, but can mean points")
+        }
+        _ => (Certain, "it told the size of a cell"),
     };
     Fact::known(size, certainty, Source::Terminal, observation)
 }

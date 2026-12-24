@@ -3,7 +3,7 @@
 
 use detty::{
     Answer, Certainty, Detector, Layer, Locality, MultiplexerKind, Overall, Report, Screen,
-    TerminalKind,
+    Support, TerminalKind,
     json::{self, Privacy},
     system::{CommandError, FakeSystem, TcpConnection},
 };
@@ -13,7 +13,7 @@ const SOCKET: &str = "/tmp/tmux-1000/default";
 
 /// This program in pane %1 of a tmux server with the given clients.
 fn in_tmux(clients: &str) -> FakeSystem {
-    let answer = format!("pane|900|%1|999|$0|3.7c\n{clients}");
+    let answer = format!("pane|900|%1|999|$0|3.7c|on\n{clients}");
     program_in_tmux().command(&["tmux", SOCKET, "list-clients"], Ok(&answer))
 }
 
@@ -210,7 +210,7 @@ fn sudo_removes_the_variables_but_the_shell_still_has_them() {
         .process(process(shell, SERVER, "zsh"))
         .process_variable(shell, "TMUX", &format!("{SOCKET},{SERVER},0"))
         .process_variable(shell, "TMUX_PANE", "%1")
-        .command(&["tmux", SOCKET], Ok("pane|900|%1|999|$0|3.7c\n"));
+        .command(&["tmux", SOCKET], Ok("pane|900|%1|999|$0|3.7c|on\n"));
     assert_eq!(screens(&detect(system)), []);
 }
 
@@ -260,7 +260,7 @@ fn tmux_in_tmux_is_followed_and_a_loop_ends() {
         .processes(301, &["tmux: client", "foot"]);
     let nested = system.clone().command(
         &["tmux", "/tmp/outer"],
-        Ok("pane|800|%9|501|$4|3.6\nclient|301|$4|/dev/pts/3|foot|foot(1.25.0)\n"),
+        Ok("pane|800|%9|501|$4|3.6|off\nclient|301|$4|/dev/pts/3|foot|foot(1.25.0)\n"),
     );
     let report = detect(nested);
     assert_eq!(path(&screens(&report)[0]), ["tmux", "foot"]);
@@ -269,7 +269,7 @@ fn tmux_in_tmux_is_followed_and_a_loop_ends() {
     // Two servers that seem to show each other.
     let looping = system.command(
         &["tmux", "/tmp/outer"],
-        Ok("pane|800|%9|501|$4|3.6\nclient|501|$4|/dev/pts/3|tmux|\n"),
+        Ok("pane|800|%9|501|$4|3.6|off\nclient|501|$4|/dev/pts/3|tmux|\n"),
     );
     assert_eq!(detect(looping).locality.value(), None);
 }
@@ -370,4 +370,29 @@ fn ssh_from_a_rex_block_leads_to_the_rex_app() {
         ]
     ));
     assert_eq!(report.locality.value(), Some(&Overall::Local));
+}
+
+#[test]
+fn kitty_images_through_tmux_need_the_option_and_every_terminal() {
+    let answer = |option: &str, clients: &str| {
+        let output = format!("pane|900|%1|999|$0|3.7c|{option}\n{clients}");
+        let system = program_in_tmux()
+            .processes(501, &["tmux: client", "fish", "ghostty"])
+            .processes(601, &["tmux: client", "fish", "wezterm-gui"])
+            .processes(701, &["tmux: client", "fish", "foot"])
+            .command(&["tmux", SOCKET, "list-clients"], Ok(&output));
+        let through = detect(system).capabilities.kitty_through_tmux;
+        through.value().copied()
+    };
+    let (ghostty, wezterm, foot) = (client(501, ""), client(601, ""), client(701, ""));
+    assert_eq!(answer("on", &ghostty), Some(Support::Yes));
+    assert_eq!(answer("off", &ghostty), Some(Support::No));
+    assert_eq!(
+        answer("on", &format!("{ghostty}{wezterm}")),
+        Some(Support::No)
+    );
+    assert_eq!(answer("on", &format!("{ghostty}{foot}")), None);
+    assert_eq!(answer("on", ""), None);
+    // Before 3.3 there was no option, and everything passed.
+    assert_eq!(answer("", &ghostty), Some(Support::Yes));
 }

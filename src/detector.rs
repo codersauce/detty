@@ -11,8 +11,9 @@ use crate::{
     host,
     multiplexers::Asker,
     probe::{Asked, Probe},
+    quirks,
     report::{Capabilities, CellSize, Overall, Report},
-    screens::{self, Explorer},
+    screens::{self, Explorer, Surroundings},
     system::{RealSystem, System, WindowSize, tty::Tty},
     viewpoint::Viewpoint,
 };
@@ -146,7 +147,7 @@ impl<S: System> Detector<S> {
         let locality = self
             .overridden_locality()
             .unwrap_or_else(|| screens::overall(&surroundings.screens));
-        let capabilities = self.capabilities(surroundings.inside.is_some());
+        let capabilities = self.capabilities(&surroundings);
         Report {
             host,
             inside: surroundings.inside.into_iter().collect(),
@@ -183,17 +184,21 @@ impl<S: System> Detector<S> {
         ))
     }
 
-    fn capabilities(&self, in_multiplexer: bool) -> Capabilities {
+    fn capabilities(&self, surroundings: &Surroundings) -> Capabilities {
         let mut colors = Claims::new();
         environment::claim_colors(&Viewpoint::this_program(&self.system), &mut colors);
         let window = self.window();
         Capabilities {
             colors: colors.decide("no variable tells the number of colors"),
-            cell: cell(&window, in_multiplexer),
+            cell: cell(&window, surroundings.inside.is_some()),
             window,
             kitty_graphics: Fact::not_asked(NOT_ASKED),
-            kitty_placeholders: Fact::not_asked(NOT_BUILT),
-            iterm2_images: Fact::not_asked(NOT_BUILT),
+            kitty_placeholders: Fact::not_asked(NOT_ASKED),
+            kitty_through_tmux: quirks::kitty_through_tmux(
+                surroundings.inside.as_ref(),
+                &surroundings.screens,
+            ),
+            iterm2_images: Fact::not_asked(NOT_ASKED),
             sixel: Fact::not_asked(NOT_ASKED),
             kitty_keyboard: Fact::not_asked(NOT_ASKED),
             hyperlinks: Fact::not_asked(NOT_BUILT),

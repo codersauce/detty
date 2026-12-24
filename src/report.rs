@@ -130,6 +130,9 @@ pub struct Multiplexer {
     pub kind: Fact<MultiplexerKind>,
     /// Its version, in its own words.
     pub version: Fact<String>,
+    /// Whether it passes sequences on to the terminal around it, if they are wrapped
+    /// (`allow-passthrough` in tmux). Kitty and iTerm2 images need this in tmux.
+    pub passthrough: Fact<Passthrough>,
 }
 
 /// A connection from another machine.
@@ -216,6 +219,10 @@ pub struct Capabilities {
     pub kitty_graphics: Fact<Support>,
     /// Kitty images placed with Unicode characters, which survive multiplexers.
     pub kitty_placeholders: Fact<Support>,
+    /// Kitty images placed with Unicode characters, from inside tmux, when the
+    /// sequences are wrapped for its passthrough. The other answers are about
+    /// sequences that aren't wrapped.
+    pub kitty_through_tmux: Fact<Support>,
     /// Images with the iTerm2 protocol.
     pub iterm2_images: Fact<Support>,
     /// Images with Sixel.
@@ -306,6 +313,15 @@ named! {
         WezTermMux => "WezTerm multiplexer",
         Abduco => "abduco",
         Dtach => "dtach",
+    }
+}
+
+named! {
+    /// Which panes can send sequences through a multiplexer.
+    Passthrough {
+        Off => "off",
+        VisiblePanes => "visible panes",
+        AllPanes => "all panes",
     }
 }
 

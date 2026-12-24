@@ -3,8 +3,8 @@
 use std::fmt::Write;
 
 use detty::{
-    Answer, CellSize, Fact, Layer, Multiplexer, Report, Screen, Stance, WindowSize, json::Privacy,
-    system::Platform,
+    Answer, CellSize, Fact, Layer, Multiplexer, MultiplexerKind, Report, Screen, Stance,
+    WindowSize, json::Privacy, system::Platform,
 };
 
 /// Width of the column with the names of the answers.
@@ -58,6 +58,7 @@ pub(crate) fn report(report: &Report, privacy: Privacy) -> String {
     for (label, support) in [
         ("Kitty images", &can.kitty_graphics),
         ("Kitty placeholders", &can.kitty_placeholders),
+        ("Kitty through tmux", &can.kitty_through_tmux),
         ("iTerm2 images", &can.iterm2_images),
         ("Sixel images", &can.sixel),
         ("Kitty keyboard", &can.kitty_keyboard),
@@ -139,6 +140,9 @@ impl Page {
     fn multiplexer(&mut self, multiplexer: &Multiplexer) {
         self.fact("multiplexer", &multiplexer.kind, ToString::to_string);
         self.fact("version", &multiplexer.version, Clone::clone);
+        if multiplexer.kind.value() == Some(&MultiplexerKind::Tmux) {
+            self.fact("passthrough", &multiplexer.passthrough, ToString::to_string);
+        }
     }
 
     fn screen(&mut self, screen: &Screen, privacy: Privacy) {
