@@ -1,6 +1,5 @@
 name: CI
 
-# One small Linux job on purpose: minutes are limited while the repository is private.
 on:
   pull_request:
   push:
@@ -23,7 +22,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Start building the image for the live check with ssh
         run: nohup docker build --quiet --tag detty-ssh-test scripts/live_ssh > /dev/null 2>&1 &
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
@@ -43,3 +44,34 @@ jobs:
           docker build --quiet --tag detty-ssh-test scripts/live_ssh
           docker run --rm --init --volume "$PWD/target/debug/detty:/detty:ro" \
             --volume "$PWD/scripts/live_ssh.sh:/live.sh:ro" detty-ssh-test bash /live.sh
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - run: cargo clippy --locked --all-targets
+      - run: cargo test --locked
+      - name: What detty says about this runner
+        run: cargo run --locked --quiet
+      - name: Live check with tmux
+        run: |
+          command -v tmux || brew install --quiet tmux
+          python3 scripts/live_tmux.py target/debug/detty
+
+  # musl instead of glibc, and an old distribution with the oldest supported Rust.
+  other-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["rust:alpine", "rust:1.88-bullseye"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker run --rm --volume "$PWD:/src" --workdir /src --env RUSTFLAGS ${{ matrix.image }} cargo test --locked

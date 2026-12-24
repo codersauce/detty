@@ -477,10 +477,10 @@ Each step is one pull request, and usable by itself.
 6. **Detecting again** (built). `red` allows one client at a time and asks once per
    attach, so it doesn't need it yet.
 7. **Live tests on Linux** (built): tmux on private sockets, and ssh in a container,
-   inside the one CI job.
+   in CI.
 
-CI is one Linux job, and the macOS part is tested by hand. The oldest supported Rust
-version is 1.88.
+CI tests Linux, macOS, Alpine (musl), and Debian 11 with the oldest supported Rust
+version, 1.88.
 
 ## Checking a change
 
@@ -504,4 +504,4 @@ Invented machines accept what we imagine. The live runs found what we didn't: ma
 cell sizes, renamed client processes, missing variables, and an option of `rex` in
 the wrong place. So each step gets a live run before it is merged, and what it finds
 becomes a test. Not tried live yet: ssh from another computer, a block on another
-machine's Rex server, WSL.
+machine's Rex server.
