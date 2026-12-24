@@ -77,12 +77,13 @@ All of it is tested with described machines and terminal replies. On real ones:
 
 | Tried | Not tried yet |
 |---|---|
-| Ghostty on macOS, directly and in tmux | iTerm2, Apple Terminal, WezTerm, Windows Terminal, … |
+| Ghostty on macOS, directly and in tmux | iTerm2, Apple Terminal, WezTerm, … |
 | Alacritty, foot, GNOME Terminal, kitty, Konsole, rxvt-unicode, Xfce Terminal and xterm on Linux, directly and in tmux | A Linux desktop that somebody uses |
 | macOS in Rex, with the questions to the terminal, which Rex answers itself | Image formats in Rex other than Kitty's |
 | tmux 3.5 to 3.7: no, one and two clients, tmux in tmux | tmux with a client from another computer |
 | ssh to the same machine, and reverse tunnels | ssh from another computer, mosh and other connections |
-| macOS and Linux in a container and in CI | WSL, virtual machines, Kubernetes |
+| WSL2 in Windows Terminal, directly and in tmux, and in the old console window | WSL1, and WSL in other terminals |
+| macOS, and Linux with glibc and musl, in CI | Virtual machines, Kubernetes |
 | Rex with its app on the same machine, and on another device over Tailscale at the same time | A Rex block on another machine |
 
 - What detty knows about terminals that can't be asked comes from their sources and
