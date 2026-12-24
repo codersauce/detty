@@ -1,0 +1,153 @@
+//! Puts the layers together.
+
+use crate::{
+    environment,
+    fact::{
+        Certainty::{Certain, Hint, Likely},
+        Claims, Fact, Source,
+    },
+    host,
+    report::{Capabilities, CellSize, Overall, Report},
+    screens,
+    system::{RealSystem, System, WindowSize},
+};
+
+/// The variable with which a user overrides the answer about locality.
+const LOCALITY_VARIABLE: &str = "DETTY_LOCALITY";
+
+const NOT_BUILT: &str = "asking the terminal isn't built yet";
+
+/// Finds out where this program runs and what shows it.
+///
+/// Nothing here writes to the terminal or changes a setting.
+#[derive(Debug, Clone, Default)]
+pub struct Detector<S = RealSystem> {
+    system: S,
+    locality: Option<Overall>,
+}
+
+impl Detector {
+    /// A detector for the machine this program runs on.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl<S: System> Detector<S> {
+    /// A detector for a machine described by `system`, for tests.
+    #[must_use]
+    pub const fn with_system(system: S) -> Self {
+        Self {
+            system,
+            locality: None,
+        }
+    }
+
+    /// Decides where the screens are, for programs that have such a setting.
+    ///
+    /// Without it, users can set `DETTY_LOCALITY` to `local`, `remote` or `mixed`.
+    /// Only [`Report::locality`] changes; the screens keep what was found.
+    #[must_use]
+    pub fn assume_locality(mut self, locality: Overall) -> Self {
+        self.locality = Some(locality);
+        self
+    }
+
+    /// Looks at the environment, the process tree and the operating system.
+    #[must_use]
+    pub fn detect(&self) -> Report {
+        let host = host::detect(&self.system);
+        let surroundings = screens::detect(&self.system, &host);
+        let locality = self
+            .overridden_locality()
+            .unwrap_or_else(|| screens::overall(&surroundings.screens));
+        let capabilities = self.capabilities(!surroundings.inside.is_empty());
+        Report {
+            host,
+            inside: surroundings.inside,
+            screens: surroundings.screens,
+            locality,
+            capabilities,
+        }
+    }
+
+    fn overridden_locality(&self) -> Option<Fact<Overall>> {
+        if let Some(locality) = self.locality {
+            return Some(Fact::known(
+                locality,
+                Certain,
+                Source::Override,
+                "this program decided it",
+            ));
+        }
+        let locality = match self.system.variable(LOCALITY_VARIABLE)?.as_str() {
+            "local" => Overall::Local,
+            "remote" => Overall::Remote,
+            "mixed" => Overall::Mixed,
+            _ => return None,
+        };
+        Some(Fact::known(
+            locality,
+            Certain,
+            Source::Override,
+            format!("{LOCALITY_VARIABLE} is set"),
+        ))
+    }
+
+    fn capabilities(&self, in_multiplexer: bool) -> Capabilities {
+        let mut colors = Claims::new();
+        environment::claim_colors(&self.system, &mut colors);
+        let window = self.window();
+        Capabilities {
+            colors: colors.decide("no variable tells the number of colors"),
+            cell: cell(&window, in_multiplexer),
+            window,
+            kitty_graphics: Fact::not_asked(NOT_BUILT),
+            kitty_placeholders: Fact::not_asked(NOT_BUILT),
+            iterm2_images: Fact::not_asked(NOT_BUILT),
+            sixel: Fact::not_asked(NOT_BUILT),
+            kitty_keyboard: Fact::not_asked(NOT_BUILT),
+            hyperlinks: Fact::not_asked(NOT_BUILT),
+            synchronized_output: Fact::not_asked(NOT_BUILT),
+        }
+    }
+
+    fn window(&self) -> Fact<WindowSize> {
+        match self.system.window_size() {
+            Some(size) if size.columns > 0 && size.rows > 0 => Fact::known(
+                size,
+                Certain,
+                Source::System,
+                "the kernel has the window size",
+            ),
+            Some(_) => Claims::new().decide("nobody told the kernel the window size"),
+            None => Claims::new().decide("no standard stream is a terminal"),
+        }
+    }
+}
+
+/// The cell size that follows from the window size.
+fn cell(window: &Fact<WindowSize>, in_multiplexer: bool) -> Fact<CellSize> {
+    let Some(size) = window.value() else {
+        return Claims::new().decide("the window size is unknown");
+    };
+    let cell = CellSize {
+        width: size.pixel_width / size.columns,
+        height: size.pixel_height / size.rows,
+    };
+    if cell.width == 0 || cell.height == 0 {
+        return Claims::new().decide("nobody told the kernel the window size in pixels");
+    }
+    // tmux, for example, says 16x32 when no terminal has told it better.
+    let (certainty, observation) = if in_multiplexer {
+        (
+            Hint,
+            "the window size in pixels, divided by its cells; \
+             a multiplexer gave it and may have made it up",
+        )
+    } else {
+        (Likely, "the window size in pixels, divided by its cells")
+    };
+    Fact::known(cell, certainty, Source::System, observation)
+}

@@ -1,0 +1,29 @@
+[package]
+name = "detty"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Where a program runs, what shows it, whether the screen is local or remote, and what the terminal can do, with evidence."
+license = "MIT"
+repository = "https://github.com/codersauce/detty"
+keywords = ["terminal", "tty", "tmux", "ssh", "detect"]
+categories = ["command-line-interface"]
+# Publishing waits for the project's owner.
+publish = false
+
+[dependencies]
+libc = "0.2"
+serde_json = "1"
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[[bin]]
+name = "detty"
+path = "src/main.rs"
+# The library has the same name and the documentation.
+doc = false

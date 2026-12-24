@@ -1,0 +1,412 @@
+//! Answers that carry their evidence and how certain they are.
+
+use std::fmt;
+
+/// How much an answer can be relied on.
+///
+/// Three words instead of a percentage, because each has a plain meaning.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Certainty {
+    /// Could be old, inherited or forwarded. Most environment variables.
+    Hint,
+    /// Strong, with known ways to be wrong.
+    Likely,
+    /// The thing itself said so, or the kernel, or the user decided it.
+    Certain,
+}
+
+impl Certainty {
+    /// The lower-case word used in output.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Hint => "hint",
+            Self::Likely => "likely",
+            Self::Certain => "certain",
+        }
+    }
+}
+
+impl fmt::Display for Certainty {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// The layer that a piece of evidence comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Source {
+    /// The user or the program decided it.
+    Override,
+    /// An environment variable of this process.
+    Environment,
+    /// The parents of this process.
+    ProcessTree,
+    /// The kernel or files of the operating system.
+    System,
+}
+
+impl Source {
+    /// The lower-case words used in output.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Override => "override",
+            Self::Environment => "environment",
+            Self::ProcessTree => "process tree",
+            Self::System => "system",
+        }
+    }
+}
+
+impl fmt::Display for Source {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Whether evidence speaks for the answer that was given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Stance {
+    /// It supports the answer.
+    For,
+    /// It supports a different answer.
+    Against,
+    /// It was observed, but decides nothing.
+    Neutral,
+}
+
+impl Stance {
+    /// The lower-case word used in output.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::For => "for",
+            Self::Against => "against",
+            Self::Neutral => "neutral",
+        }
+    }
+}
+
+/// One observation.
+///
+/// The text never contains host names, addresses or user names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Evidence {
+    /// Where it was seen.
+    pub source: Source,
+    /// What was seen, in words.
+    pub observation: String,
+    /// Whether it supports the answer.
+    pub stance: Stance,
+}
+
+/// What we can say about a question.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answer<T> {
+    /// We know, with this certainty.
+    Known {
+        /// The answer itself.
+        value: T,
+        /// How much to rely on it.
+        certainty: Certainty,
+    },
+    /// We looked, and can't say.
+    Unknown {
+        /// The reason, in words.
+        why: String,
+    },
+    /// We didn't look.
+    NotAsked {
+        /// The reason, in words.
+        why: String,
+    },
+}
+
+/// An answer together with everything that was observed about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fact<T> {
+    answer: Answer<T>,
+    evidence: Vec<Evidence>,
+}
+
+impl<T> Fact<T> {
+    /// The answer: known, unknown or not asked.
+    #[must_use]
+    pub const fn answer(&self) -> &Answer<T> {
+        &self.answer
+    }
+
+    /// The value, if it is known with any certainty.
+    #[must_use]
+    pub const fn value(&self) -> Option<&T> {
+        match &self.answer {
+            Answer::Known { value, .. } => Some(value),
+            _ => None,
+        }
+    }
+
+    /// How certain a known answer is.
+    #[must_use]
+    pub const fn certainty(&self) -> Option<Certainty> {
+        match &self.answer {
+            Answer::Known { certainty, .. } => Some(*certainty),
+            _ => None,
+        }
+    }
+
+    /// Everything observed, also what speaks against the answer.
+    #[must_use]
+    pub fn evidence(&self) -> &[Evidence] {
+        &self.evidence
+    }
+
+    /// The same answer in another type, with the same evidence.
+    pub(crate) fn map<U>(&self, convert: impl FnOnce(&T) -> U) -> Fact<U> {
+        self.and_then(|value, certainty| Fact {
+            answer: Answer::Known {
+                value: convert(value),
+                certainty,
+            },
+            evidence: self.evidence.clone(),
+        })
+    }
+
+    /// Answers another question from this value. Without a value, the other
+    /// question is open for the same reason.
+    pub(crate) fn and_then<U>(&self, answer: impl FnOnce(&T, Certainty) -> Fact<U>) -> Fact<U> {
+        let open = match &self.answer {
+            Answer::Known { value, certainty } => return answer(value, *certainty),
+            Answer::Unknown { why } => Answer::Unknown { why: why.clone() },
+            Answer::NotAsked { why } => Answer::NotAsked { why: why.clone() },
+        };
+        Fact {
+            answer: open,
+            evidence: self.evidence.clone(),
+        }
+    }
+
+    /// A question that nobody looked into.
+    pub(crate) fn not_asked(why: impl Into<String>) -> Self {
+        Self {
+            answer: Answer::NotAsked { why: why.into() },
+            evidence: Vec::new(),
+        }
+    }
+
+    /// An answer that rests on a single observation.
+    pub(crate) fn known(
+        value: T,
+        certainty: Certainty,
+        source: Source,
+        observation: impl Into<String>,
+    ) -> Self {
+        Self {
+            answer: Answer::Known { value, certainty },
+            evidence: vec![Evidence {
+                source,
+                observation: observation.into(),
+                stance: Stance::For,
+            }],
+        }
+    }
+}
+
+/// Collects claims about one question and then decides.
+///
+/// The most certain claim wins. If equally certain claims disagree, the answer is
+/// unknown. No claim is lost: all of them end up in the evidence.
+#[derive(Debug)]
+pub(crate) struct Claims<T> {
+    claims: Vec<Claim<T>>,
+}
+
+#[derive(Debug)]
+struct Claim<T> {
+    /// Nothing for an observation that decides nothing.
+    value: Option<(T, Certainty)>,
+    /// Speaks against whatever the answer is.
+    disputes: bool,
+    source: Source,
+    observation: String,
+}
+
+impl<T: PartialEq> Claims<T> {
+    pub(crate) const fn new() -> Self {
+        Self { claims: Vec::new() }
+    }
+
+    /// Adds a claim: this observation says that the answer is `value`.
+    pub(crate) fn claim(
+        &mut self,
+        value: T,
+        certainty: Certainty,
+        source: Source,
+        observation: impl Into<String>,
+    ) {
+        self.claims.push(Claim {
+            value: Some((value, certainty)),
+            disputes: false,
+            source,
+            observation: observation.into(),
+        });
+    }
+
+    /// Adds something worth showing that doesn't decide the question.
+    pub(crate) fn note(&mut self, source: Source, observation: impl Into<String>) {
+        self.claims.push(Claim {
+            value: None,
+            disputes: false,
+            source,
+            observation: observation.into(),
+        });
+    }
+
+    /// Adds something that speaks against the answer without naming another one.
+    pub(crate) fn dispute(&mut self, source: Source, observation: impl Into<String>) {
+        self.claims.push(Claim {
+            value: None,
+            disputes: true,
+            source,
+            observation: observation.into(),
+        });
+    }
+
+    /// Whether nothing claims an answer yet.
+    pub(crate) fn is_undecided(&self) -> bool {
+        self.claims.iter().all(|claim| claim.value.is_none())
+    }
+
+    /// Leaves the question open because somebody else has to be asked first.
+    pub(crate) fn not_asked(self, why: impl Into<String>) -> Fact<T> {
+        let evidence = self.claims.into_iter().map(|claim| Evidence {
+            source: claim.source,
+            observation: claim.observation,
+            stance: Stance::Neutral,
+        });
+        Fact {
+            answer: Answer::NotAsked { why: why.into() },
+            evidence: evidence.collect(),
+        }
+    }
+
+    /// Decides. `otherwise` explains an unknown answer when nothing was claimed.
+    pub(crate) fn decide(self, otherwise: &str) -> Fact<T> {
+        let strongest = self
+            .claims
+            .iter()
+            .filter_map(|claim| claim.value.as_ref().map(|(_, certainty)| *certainty))
+            .max();
+        let mut leaders = self
+            .claims
+            .iter()
+            .filter_map(|claim| claim.value.as_ref())
+            .filter(|(_, certainty)| Some(*certainty) == strongest);
+        let first = leaders.next();
+        let agreed = first.is_some_and(|(value, _)| leaders.all(|(other, _)| other == value));
+
+        let stances: Vec<Stance> = self
+            .claims
+            .iter()
+            .map(|claim| match (&claim.value, first) {
+                (Some((value, _)), Some((winner, _))) if agreed => {
+                    if value == winner {
+                        Stance::For
+                    } else {
+                        Stance::Against
+                    }
+                }
+                (None, Some(_)) if agreed && claim.disputes => Stance::Against,
+                _ => Stance::Neutral,
+            })
+            .collect();
+
+        let mut winner = None;
+        let mut evidence = Vec::with_capacity(self.claims.len());
+        for (claim, stance) in self.claims.into_iter().zip(stances) {
+            evidence.push(Evidence {
+                source: claim.source,
+                observation: claim.observation,
+                stance,
+            });
+            if stance == Stance::For
+                && let Some((value, certainty)) = claim.value
+                && winner.is_none()
+                && Some(certainty) == strongest
+            {
+                winner = Some((value, certainty));
+            }
+        }
+
+        let answer = match winner {
+            Some((value, certainty)) => Answer::Known { value, certainty },
+            None if strongest.is_some() => Answer::Unknown {
+                why: "the signals disagree".into(),
+            },
+            None => Answer::Unknown {
+                why: otherwise.into(),
+            },
+        };
+        Fact { answer, evidence }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stances<T>(fact: &Fact<T>) -> Vec<Stance> {
+        fact.evidence().iter().map(|e| e.stance).collect()
+    }
+
+    #[test]
+    fn the_most_certain_claim_wins_and_the_others_stay_visible() {
+        let mut claims = Claims::new();
+        claims.claim("old", Certainty::Hint, Source::Environment, "a variable");
+        claims.claim("new", Certainty::Certain, Source::ProcessTree, "a parent");
+        let fact = claims.decide("nothing found");
+        assert_eq!(fact.value(), Some(&"new"));
+        assert_eq!(fact.certainty(), Some(Certainty::Certain));
+        assert_eq!(stances(&fact), [Stance::Against, Stance::For]);
+    }
+
+    #[test]
+    fn a_weaker_claim_that_agrees_does_not_lower_the_certainty() {
+        let mut claims = Claims::new();
+        claims.claim(1, Certainty::Hint, Source::Environment, "a variable");
+        claims.claim(1, Certainty::Likely, Source::System, "a file");
+        let fact = claims.decide("nothing found");
+        assert_eq!(fact.certainty(), Some(Certainty::Likely));
+        assert_eq!(stances(&fact), [Stance::For, Stance::For]);
+    }
+
+    #[test]
+    fn equally_certain_claims_that_disagree_are_unknown() {
+        let mut claims = Claims::new();
+        claims.claim(1, Certainty::Hint, Source::Environment, "one");
+        claims.claim(2, Certainty::Hint, Source::Environment, "two");
+        let fact = claims.decide("nothing found");
+        assert_eq!(
+            fact.answer(),
+            &Answer::Unknown {
+                why: "the signals disagree".into()
+            }
+        );
+        assert_eq!(fact.evidence().len(), 2);
+    }
+
+    #[test]
+    fn notes_alone_decide_nothing() {
+        let mut claims = Claims::<u8>::new();
+        claims.note(Source::ProcessTree, "stopped at process 1");
+        let fact = claims.decide("nothing found");
+        assert_eq!(
+            fact.answer(),
+            &Answer::Unknown {
+                why: "nothing found".into()
+            }
+        );
+        assert_eq!(stances(&fact), [Stance::Neutral]);
+    }
+}
