@@ -504,4 +504,4 @@ Invented machines accept what we imagine. The live runs found what we didn't: ma
 cell sizes, renamed client processes, missing variables, and an option of `rex` in
 the wrong place. So each step gets a live run before it is merged, and what it finds
 becomes a test. Not tried live yet: ssh from another computer, a block on another
-machine's Rex server, WSL.
+machine's Rex server.
