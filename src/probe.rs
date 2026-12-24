@@ -14,7 +14,7 @@ use crate::{
         Claims, Fact, Source,
     },
     identity::{self, Name},
-    report::{CellSize, Colors, Layer, MultiplexerKind, Report, Support, TerminalKind},
+    report::{CellSize, Colors, Layer, MultiplexerKind, Report, Screen, Support, TerminalKind},
 };
 
 /// Something the terminal can be asked.
@@ -242,11 +242,7 @@ impl Probe {
             Some(why) => Fact::not_asked(why),
             None => support(asked.reaction(question)),
         };
-        let multiplexer = report
-            .inside
-            .first()
-            .and_then(|nearest| nearest.kind.value());
-        let multiplexer = multiplexer.copied();
+        let multiplexer = answering_multiplexer(report);
         let can = &mut report.capabilities;
         can.kitty_graphics.weigh(support(Question::KittyGraphics));
         can.kitty_keyboard.weigh(support(Question::KittyKeyboard));
@@ -305,6 +301,21 @@ impl Probe {
                 "its features (DA1) don't include Sixel",
             ),
         }
+    }
+}
+
+/// The multiplexer that gets the questions, also at the other end of an ssh login.
+fn answering_multiplexer(report: &Report) -> Option<MultiplexerKind> {
+    let beyond_ssh = |screen: &'_ Screen| {
+        let mut path = screen.path.iter();
+        match path.find(|layer| !matches!(layer, Layer::Connection(_)))? {
+            Layer::Multiplexer(multiplexer) => multiplexer.kind.value().copied(),
+            _ => None,
+        }
+    };
+    match report.inside.first() {
+        Some(nearest) => nearest.kind.value().copied(),
+        None => report.screens.value()?.iter().find_map(beyond_ssh),
     }
 }
 

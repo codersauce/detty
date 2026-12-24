@@ -24,13 +24,15 @@ use crate::{
 
 const NO_VERSION: &str = "nothing tells its version";
 
-/// The one screen of a process that isn't in a multiplexer.
+/// The one screen of a process that isn't in a multiplexer. `other_end` says what is
+/// known about the other end of a login from the same address.
 pub(crate) fn one_screen<S: System>(
     viewpoint: &Viewpoint<'_, S>,
     host: &Host,
     ancestry: &Ancestry,
+    login: Option<SshLogin>,
+    other_end: Option<&str>,
 ) -> Screen {
-    let login = environment::ssh_login(viewpoint);
     let nearest = ancestry.found.first().copied();
 
     let mut path = Vec::new();
@@ -44,7 +46,7 @@ pub(crate) fn one_screen<S: System>(
     }
     path.push(Layer::Terminal(terminal(viewpoint, nearest)));
 
-    let locality = locality::of_process(viewpoint, host, ancestry, login);
+    let locality = locality::of_process(viewpoint, host, ancestry, login, other_end);
     Screen {
         path,
         shares_files: locality::shares_files(host, &locality),
@@ -121,7 +123,7 @@ pub(crate) fn multiplexer<S: System>(
     Multiplexer { kind, version }
 }
 
-fn connection<S: System>(
+pub(crate) fn connection<S: System>(
     viewpoint: &Viewpoint<'_, S>,
     nearest: Option<Recognised>,
     login: Option<SshLogin>,

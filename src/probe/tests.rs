@@ -153,6 +153,18 @@ fn a_multiplexer_answers_for_a_terminal_it_may_not_know() {
 }
 
 #[test]
+fn a_multiplexer_beyond_ssh_answers_too() {
+    let system = FakeSystem::linux()
+        .parents(&["bash", "sshd"])
+        .variable("TERM", "tmux-256color");
+    let mut report = Detector::with_system(system).detect_quickly();
+    let mut probe = Probe::new(&report);
+    probe.feed(b"\x1b[?1;2;4c");
+    probe.finish(&mut report);
+    assert_eq!(report.capabilities.sixel.certainty(), Some(Hint));
+}
+
+#[test]
 fn one_of_the_two_names_for_true_color_is_enough() {
     let color = |replies: &[u8]| {
         let (report, _) = ask(&[replies, DONE]);

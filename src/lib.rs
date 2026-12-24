@@ -29,6 +29,7 @@ mod identity;
 pub mod json;
 mod layers;
 mod locality;
+mod loopback;
 mod multiplexers;
 mod private;
 mod probe;

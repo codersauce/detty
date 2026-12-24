@@ -7,12 +7,15 @@ use crate::{
         Certainty::{Certain, Hint, Likely},
         Claims, Fact, Source,
     },
-    layers, locality,
+    layers, locality, loopback,
     multiplexers::{Asker, Attached, Open, Session, rex, tmux},
     programs::{Recognised, Role},
-    report::{Container, Host, Layer, Locality, Multiplexer, MultiplexerKind, Overall, Screen},
+    report::{
+        Connection, Container, Host, Layer, Locality, Multiplexer, MultiplexerKind, Overall,
+        Screen, Transport,
+    },
     system::System,
-    viewpoint::Viewpoint,
+    viewpoint::{Client, Viewpoint},
 };
 
 /// How many multiplexers inside each other are followed.
@@ -51,11 +54,29 @@ impl<'a, S: System> Explorer<'a, S> {
             return self.behind_multiplexer(viewpoint, nearest, &markers, level);
         }
 
+        let login = environment::ssh_login(viewpoint);
+        let mut other_end = None;
+        if let Some(login) = login
+            && login.same_address
+            && nearest.is_some_and(|found| found.role == Role::Connection(Transport::Ssh))
+            && level + 1 < MAX_NESTING
+        {
+            match loopback::ssh_client(viewpoint.system(), &login) {
+                Ok(client) => {
+                    let connection = layers::connection(viewpoint, nearest, Some(login));
+                    return self.through_ssh(client, connection, level);
+                }
+                Err(why) => other_end = Some(why),
+            }
+        }
+
         // A multiplexer outside of the container would be invisible from here.
         let sees_everything = ancestry.end == End::FirstProcess
             && matches!(self.host.container.value(), None | Some(Container::None));
         let mut claims = Claims::new();
-        let screen = vec![layers::one_screen(viewpoint, self.host, &ancestry)];
+        let screen = vec![layers::one_screen(
+            viewpoint, self.host, &ancestry, login, other_end,
+        )];
         match nearest {
             Some(found) => claims.claim(
                 screen,
@@ -97,6 +118,33 @@ impl<'a, S: System> Explorer<'a, S> {
         Surroundings {
             inside: None,
             screens: claims.decide("nothing shows this program"),
+        }
+    }
+
+    /// The login comes from an ssh client on this machine, so the screens are those
+    /// of the client.
+    fn through_ssh(
+        &self,
+        client: u32,
+        connection: Option<Connection>,
+        level: usize,
+    ) -> Surroundings {
+        // Another ssh client can share the connection (ControlMaster), and that one
+        // can be in another terminal. So this is never certain.
+        let found = "an ssh client on this machine has the other end of the connection";
+        let viewpoint = Viewpoint::client(self.asker.system(), Client::ssh(client));
+        let mut screens = continue_path(self.explore_level(&viewpoint, level + 1));
+        for screen in &mut screens {
+            let connection = connection.clone().map(Layer::Connection);
+            screen.path.splice(0..0, connection);
+            screen.locality = screen
+                .locality
+                .clone()
+                .seen_through(Source::ProcessTree, found);
+        }
+        Surroundings {
+            inside: None,
+            screens: Fact::known(screens, Likely, Source::ProcessTree, found),
         }
     }
 

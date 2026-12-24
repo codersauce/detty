@@ -167,8 +167,17 @@ tmux inherits `TMUX`, and panes keep `SSH_CONNECTION` from a login that ended
 days ago. When the tree disagrees with a variable, the tree wins, and the
 variable is listed as evidence against.
 
-An ssh peer on the loopback address may be this machine or the end of a tunnel,
-so that is unknown, not local.
+An ssh login whose two ends have the same address comes from this machine, or
+through a tunnel that ends here. `SSH_CONNECTION` has the port of the other end, so
+detty looks for the process with that socket, and goes on from its parents if it is
+a direct ssh client: detty, sshd, ssh, Rex, Rex app. An `ssh` process alone proves
+nothing, because the client that holds a reverse tunnel (`ssh -R`) has such a socket
+too, while the person is elsewhere. A tunnel gives itself away: it has a second TCP
+connection, or a child process (`ProxyCommand`), or no terminal above it when it
+runs in the background. In all these cases, for other programs, and for sockets that
+can't be read, the answer stays unknown and says why. It is never more than "likely",
+because ssh clients in different terminals can share a connection (`ControlMaster`).
+In a container on the same computer the addresses differ, so this doesn't apply.
 
 ### Two kinds of "remote"
 
@@ -194,7 +203,7 @@ All commands of one program share one time limit, one second by default and five
 the `detty` command. A tmux or Rex that hangs costs that once, however many clients
 there are. The answer is then "not in time", which is not "unknown": it can change.
 
-detty itself needs about a millisecond. The rest is starting `rex`, about 50 to 70 ms
+detty itself needs about a millisecond, or some more to find such an ssh client. The rest is starting `rex`, about 50 to 70 ms
 each on a busy Mac, so its three commands run at the same time. `detect_quickly()`
 asks nobody: an editor starts with that, and gets the full report from a thread.
 
@@ -421,11 +430,17 @@ approved. The oldest supported Rust version is 1.88.
 ```sh
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 python3 scripts/live_tmux.py target/debug/detty   # a real tmux on private sockets
-docker run --rm -v "$PWD":/src:ro -w /src -e CARGO_TARGET_DIR=/tmp/target rust:1.99 cargo test
+docker run --rm -v "$PWD":/src:ro -v "$TARGET":/target -w /src \
+    -e CARGO_TARGET_DIR=/target rust:1.99 sh -c 'cargo test && cargo build'
+docker build -t detty-ssh-test scripts/live_ssh   # a real sshd, only in a container
+docker run --rm --init -v "$TARGET/debug/detty":/detty:ro \
+    -v "$PWD/scripts/live_ssh.sh":/live.sh:ro detty-ssh-test bash /live.sh
 ```
+
+`$TARGET` is any folder for the Linux build.
 
 Invented machines accept what we imagine. The live runs found what we didn't: made-up
 cell sizes, renamed client processes, missing variables, and an option of `rex` in
 the wrong place. So each step gets a live run before it is merged, and what it finds
-becomes a test. Not tried live yet: an ssh client, a Rex client over the network, a
-block on another machine's Rex server, WSL.
+becomes a test. Not tried live yet: ssh from another computer, a Rex client over
+the network, a block on another machine's Rex server, WSL.

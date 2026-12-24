@@ -19,10 +19,11 @@ pub(crate) struct Viewpoint<'a, S> {
     client: Option<Client>,
 }
 
-/// A client process, as its multiplexer describes it.
+/// A client process: of a multiplexer, as that describes it, or of ssh.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Client {
-    pub(crate) of: MultiplexerKind,
+    /// For the text of observations, such as "tmux client".
+    name: String,
     pub(crate) process: u32,
     /// The value of `TERM` that the client had.
     pub(crate) term: Option<String>,
@@ -50,11 +51,22 @@ impl Client {
             .and_then(|process| recognise(&process))
             .is_some_and(|found| found.role == Role::Multiplexer(of));
         Self {
-            of,
+            name: format!("{of} client"),
             process,
             term,
             identity,
             confirmed,
+        }
+    }
+
+    /// An ssh client that was found in the process table.
+    pub(crate) fn ssh(process: u32) -> Self {
+        Self {
+            name: "ssh client".into(),
+            process,
+            term: None,
+            identity: None,
+            confirmed: true,
         }
     }
 }
@@ -84,7 +96,7 @@ impl<'a, S: System> Viewpoint<'a, S> {
     pub(crate) fn subject(&self) -> String {
         self.client.as_ref().map_or_else(
             || "this program".into(),
-            |client| format!("the {} client", client.of),
+            |client| format!("the {}", client.name),
         )
     }
 

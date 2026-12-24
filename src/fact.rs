@@ -254,6 +254,22 @@ impl<T: PartialEq> Fact<T> {
         self.evidence.append(&mut loser.evidence);
     }
 
+    /// The same answer, seen from further away: at most likely, with one more
+    /// observation.
+    pub(crate) fn seen_through(mut self, source: Source, observation: &str) -> Self {
+        let mut stance = Stance::Neutral;
+        if let Answer::Known { certainty, .. } = &mut self.answer {
+            *certainty = Certainty::Likely.min(*certainty);
+            stance = Stance::For;
+        }
+        self.evidence.push(Evidence {
+            source,
+            observation: observation.into(),
+            stance,
+        });
+        self
+    }
+
     /// Changes a known value in place.
     pub(crate) fn change(&mut self, change: impl FnOnce(&mut T)) {
         if let Answer::Known { value, .. } = &mut self.answer {

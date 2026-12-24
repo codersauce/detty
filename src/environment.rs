@@ -2,7 +2,7 @@
 //!
 //! They are inherited, forwarded and kept for days, so nothing here is certain.
 
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 
 use crate::{
     fact::{
@@ -10,7 +10,7 @@ use crate::{
         Claims, Source,
     },
     report::{Colors, MultiplexerKind as Mux, TerminalKind as Term},
-    system::System,
+    system::{System, TcpConnection},
     viewpoint::Viewpoint,
 };
 
@@ -244,6 +244,8 @@ pub(crate) struct SshLogin {
     /// Both ends have the same address, so this can be a login to the same
     /// machine, or the end of a tunnel.
     pub(crate) same_address: bool,
+    /// The connection as the other end sees it.
+    pub(crate) connection: Option<TcpConnection>,
 }
 
 /// Reads the variables that ssh servers set.
@@ -252,18 +254,27 @@ pub(crate) fn ssh_login(viewpoint: &Viewpoint<'_, impl System>) -> Option<SshLog
         .into_iter()
         .find(|name| viewpoint.variable(name).is_some())?;
     let (mut peer, mut own) = (None, None);
+    let mut connection = None;
     if variable != "SSH_TTY" {
         // SSH_CONNECTION: peer, its port, own address, own port.
         let text = viewpoint.variable(variable).unwrap_or_default();
-        let mut parts = text.split_whitespace();
-        peer = parts.next().and_then(address);
-        own = parts.nth(1).and_then(address);
+        let parts: Vec<&str> = text.split_whitespace().collect();
+        peer = parts.first().and_then(|part| address(part));
+        own = parts.get(2).and_then(|part| address(part));
+        let end = |address: Option<IpAddr>, port: usize| {
+            let port = parts.get(port)?.parse().ok()?;
+            Some(SocketAddr::new(address?, port))
+        };
+        connection = end(peer, 1)
+            .zip(end(own, 3))
+            .map(|(local, remote)| TcpConnection { local, remote });
     }
     let same_address = peer.is_some_and(|peer| peer.is_loopback() || own == Some(peer));
     Some(SshLogin {
         variable,
         peer,
         same_address,
+        connection,
     })
 }
 
