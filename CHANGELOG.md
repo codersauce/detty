@@ -17,6 +17,8 @@ The first version, for macOS and Linux.
 - `Detector::ask_terminal` asks the terminal for its name, images, keyboard protocol,
   cell size, 24-bit color and synchronized output. It gives back everything that was
   typed meanwhile. `Probe` is the same without input and output.
+- The report says whether programs can set the clipboard (OSC 52) and show links
+  (OSC 8), also through tmux.
 - `Detector::detect_again` returns a new report if somebody came or left.
 - Every answer has its certainty and evidence. Unknown, unsupported, not in time and
   not asked are different answers.

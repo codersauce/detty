@@ -13,7 +13,7 @@ const SOCKET: &str = "/tmp/tmux-1000/default";
 
 /// This program in pane %1 of a tmux server with the given clients.
 fn in_tmux(clients: &str) -> FakeSystem {
-    let answer = format!("pane|900|%1|999|$0|3.7c|on\n{clients}");
+    let answer = format!("pane|900|%1|999|$0|3.7c|on|external\n{clients}");
     program_in_tmux().command(&["tmux", SOCKET, "list-clients"], Ok(&answer))
 }
 
@@ -36,7 +36,7 @@ fn process(id: u32, parent: u32, name: &str) -> detty::system::Process {
 }
 
 fn client(process: u32, identity: &str) -> String {
-    format!("client|{process}|$0|/dev/pts/{process}|xterm-256color|{identity}\n")
+    format!("client|{process}|$0|/dev/pts/{process}|xterm-256color|hyperlinks|{identity}\n")
 }
 
 /// A tmux client in block `block` of a Rex server.
@@ -210,7 +210,10 @@ fn sudo_removes_the_variables_but_the_shell_still_has_them() {
         .process(process(shell, SERVER, "zsh"))
         .process_variable(shell, "TMUX", &format!("{SOCKET},{SERVER},0"))
         .process_variable(shell, "TMUX_PANE", "%1")
-        .command(&["tmux", SOCKET], Ok("pane|900|%1|999|$0|3.7c|on\n"));
+        .command(
+            &["tmux", SOCKET],
+            Ok("pane|900|%1|999|$0|3.7c|on|external\n"),
+        );
     assert_eq!(screens(&detect(system)), []);
 }
 
@@ -260,7 +263,7 @@ fn tmux_in_tmux_is_followed_and_a_loop_ends() {
         .processes(301, &["tmux: client", "foot"]);
     let nested = system.clone().command(
         &["tmux", "/tmp/outer"],
-        Ok("pane|800|%9|501|$4|3.6|off\nclient|301|$4|/dev/pts/3|foot|foot(1.25.0)\n"),
+        Ok("pane|800|%9|501|$4|3.6|off|external\nclient|301|$4|/dev/pts/3|foot|hyperlinks|foot(1.25.0)\n"),
     );
     let report = detect(nested);
     assert_eq!(path(&screens(&report)[0]), ["tmux", "foot"]);
@@ -269,7 +272,7 @@ fn tmux_in_tmux_is_followed_and_a_loop_ends() {
     // Two servers that seem to show each other.
     let looping = system.command(
         &["tmux", "/tmp/outer"],
-        Ok("pane|800|%9|501|$4|3.6|off\nclient|501|$4|/dev/pts/3|tmux|\n"),
+        Ok("pane|800|%9|501|$4|3.6|off|external\nclient|501|$4|/dev/pts/3|tmux||\n"),
     );
     assert_eq!(detect(looping).locality.value(), None);
 }
@@ -375,7 +378,7 @@ fn ssh_from_a_rex_block_leads_to_the_rex_app() {
 #[test]
 fn kitty_images_through_tmux_need_the_option_and_every_terminal() {
     let answer = |option: &str, clients: &str| {
-        let output = format!("pane|900|%1|999|$0|3.7c|{option}\n{clients}");
+        let output = format!("pane|900|%1|999|$0|3.7c|{option}|external\n{clients}");
         let system = program_in_tmux()
             .processes(501, &["tmux: client", "fish", "ghostty"])
             .processes(601, &["tmux: client", "fish", "wezterm-gui"])
@@ -429,4 +432,27 @@ fn an_answer_that_is_late_is_not_news() {
     let late = detect(busy);
     let detector = Detector::with_system(in_tmux(&client(501, "")));
     assert!(detector.detect_again(&late).is_some());
+}
+
+#[test]
+fn tmux_ignores_the_clipboard_by_default_and_passes_links_on() {
+    let system = in_tmux(&client(501, "")).processes(501, &["tmux: client", "fish", "ghostty"]);
+    let mut report = detect(system.clone());
+    assert_eq!(report.capabilities.clipboard.value(), Some(&Support::No));
+    assert_eq!(report.capabilities.hyperlinks.value(), Some(&Support::Yes));
+
+    // The features that tmux lists can't change that.
+    let mut probe = Probe::new(&report);
+    probe.feed(b"\x1b[?1;2;4;52c");
+    probe.finish(&mut report);
+    assert_eq!(report.capabilities.clipboard.value(), Some(&Support::No));
+
+    // Without asking, nothing is known about either.
+    let quick = Detector::with_system(system).detect_quickly();
+    for fact in [
+        &quick.capabilities.clipboard,
+        &quick.capabilities.hyperlinks,
+    ] {
+        assert!(matches!(fact.answer(), Answer::NotAsked { .. }));
+    }
 }

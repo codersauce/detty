@@ -10,7 +10,9 @@ use crate::{
         Claims, Fact, Source,
     },
     identity::Name,
-    report::{Layer, Multiplexer, MultiplexerKind, Passthrough, Screen, Support, TerminalKind},
+    report::{
+        Layer, Multiplexer, MultiplexerKind, Passthrough, Report, Screen, Support, TerminalKind,
+    },
 };
 
 /// The first version of kitty with Unicode placeholders.
@@ -39,12 +41,69 @@ pub(crate) fn placeholders(name: Name, version: Option<&str>) -> Option<Support>
 }
 
 /// Whether the terminal draws images with the iTerm2 protocol.
-pub(crate) fn iterm2_images(name: Name) -> Option<Support> {
+fn iterm2_images(name: Name) -> Option<Support> {
     matches!(
         name,
         Name::Terminal(TerminalKind::ITerm2 | TerminalKind::Mintty | TerminalKind::WezTerm)
     )
     .then_some(Support::Yes)
+}
+
+/// Whether the terminal shows links. Terminals ignore them if they can't, so a wrong
+/// "no" would cost more than an "unknown", and the others are unknown.
+fn hyperlinks(name: Name) -> Option<Support> {
+    matches!(
+        name,
+        Name::Terminal(
+            TerminalKind::Alacritty
+                | TerminalKind::Foot
+                | TerminalKind::Ghostty
+                | TerminalKind::GnomeTerminal
+                | TerminalKind::Hyper
+                | TerminalKind::ITerm2
+                | TerminalKind::Kitty
+                | TerminalKind::Mintty
+                | TerminalKind::Rio
+                | TerminalKind::VsCode
+                | TerminalKind::WezTerm
+                | TerminalKind::WindowsTerminal
+                | TerminalKind::Xfce4Terminal
+        )
+    )
+    .then_some(Support::Yes)
+}
+
+/// Adds what is known about the nearest terminal and can't be asked.
+pub(crate) fn add_to(report: &mut Report) {
+    let name = report.nearest().map(|(name, _)| name);
+    let can = &mut report.capabilities;
+    add(&mut can.iterm2_images, name.and_then(iterm2_images));
+    // A multiplexer tells about links itself.
+    if !matches!(name, Some(Name::Multiplexer(_))) {
+        add(&mut can.hyperlinks, name.and_then(hyperlinks));
+    }
+}
+
+fn add(fact: &mut Fact<Support>, support: Option<Support>) {
+    if fact.value().is_some() {
+        return;
+    }
+    *fact = match support {
+        Some(support) => known(support, "this kind of terminal is known for it"),
+        None => Claims::new().decide("it can't be asked, and nothing is known about it"),
+    };
+}
+
+/// What tmux passes on, unless another multiplexer around it has a say too.
+pub(crate) fn passed_on(fact: Fact<Support>, screens: &Fact<Vec<Screen>>) -> Fact<Support> {
+    let is_multiplexer = |layer: &Layer| matches!(layer, Layer::Multiplexer(_));
+    let mut screens = screens.value().into_iter().flatten();
+    if fact.value() == Some(&Support::Yes)
+        && screens.any(|screen| screen.path.iter().any(is_multiplexer))
+    {
+        return Claims::new().decide("another multiplexer is in between");
+    }
+    fact
 }
 
 /// Whether the terminal can tell the size of a cell in points, which are larger than

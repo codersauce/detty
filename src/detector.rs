@@ -9,7 +9,7 @@ use crate::{
         Claims, Fact, Source,
     },
     host,
-    multiplexers::Asker,
+    multiplexers::{Asker, Open, Passes},
     probe::{Asked, Probe},
     quirks,
     report::{Capabilities, CellSize, Found, Overall, Report},
@@ -22,7 +22,6 @@ use crate::{
 const LOCALITY_VARIABLE: &str = "DETTY_LOCALITY";
 
 const NOT_ASKED: &str = "the terminal wasn't asked";
-const NOT_BUILT: &str = "detty doesn't look into this yet";
 
 /// The time that tmux and Rex get, each, for all questions together. Usually they
 /// need less than a tenth of it, but a busy machine can take most of it.
@@ -166,7 +165,7 @@ impl<S: System> Detector<S> {
             inside: surroundings.inside.into_iter().collect(),
             screens: surroundings.screens,
         };
-        Report {
+        let mut report = Report {
             host,
             inside: found.inside.clone(),
             screens: found.screens.clone(),
@@ -177,7 +176,9 @@ impl<S: System> Detector<S> {
                 .system
                 .variable("TERM")
                 .is_none_or(|term| term.is_empty() || term == "dumb"),
-        }
+        };
+        quirks::add_to(&mut report);
+        report
     }
 
     fn overridden_locality(&self) -> Option<Fact<Overall>> {
@@ -207,6 +208,14 @@ impl<S: System> Detector<S> {
         let mut colors = Claims::new();
         environment::claim_colors(&Viewpoint::this_program(&self.system), &mut colors);
         let window = self.window();
+        let screens = &surroundings.screens;
+        let passes = match surroundings.passes.clone() {
+            Some(passes) => Passes {
+                clipboard: quirks::passed_on(passes.clipboard, screens),
+                hyperlinks: quirks::passed_on(passes.hyperlinks, screens),
+            },
+            None => Passes::open(&Open::NotAsked(NOT_ASKED.into())),
+        };
         Capabilities {
             colors: colors.decide("no variable tells the number of colors"),
             cell: cell(&window, surroundings.inside.is_some()),
@@ -220,7 +229,8 @@ impl<S: System> Detector<S> {
             iterm2_images: Fact::not_asked(NOT_ASKED),
             sixel: Fact::not_asked(NOT_ASKED),
             kitty_keyboard: Fact::not_asked(NOT_ASKED),
-            hyperlinks: Fact::not_asked(NOT_BUILT),
+            clipboard: passes.clipboard,
+            hyperlinks: passes.hyperlinks,
             synchronized_output: Fact::not_asked(NOT_ASKED),
         }
     }

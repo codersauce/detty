@@ -7,8 +7,8 @@ use std::{
 };
 
 use crate::{
-    fact::Fact,
-    report::{MultiplexerKind, Passthrough},
+    fact::{Claims, Fact},
+    report::{MultiplexerKind, Passthrough, Support},
     system::{CommandError, System},
     viewpoint::Client,
 };
@@ -36,7 +36,38 @@ pub(crate) struct Session {
     pub(crate) version: Option<String>,
     /// Whether it passes sequences on, if it tells.
     pub(crate) passthrough: Option<Fact<Passthrough>>,
+    pub(crate) passes: Passes,
     pub(crate) clients: Vec<Attached>,
+}
+
+/// What a multiplexer passes on by itself, to everybody who is attached.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Passes {
+    pub(crate) clipboard: Fact<Support>,
+    pub(crate) hyperlinks: Fact<Support>,
+}
+
+impl Passes {
+    /// For a multiplexer that says nothing about it.
+    pub(crate) fn unknown(why: &str) -> Self {
+        Self {
+            clipboard: Claims::new().decide(why),
+            hyperlinks: Claims::new().decide(why),
+        }
+    }
+
+    /// For when there is no session to read it from.
+    pub(crate) fn open(why: &Open) -> Self {
+        let fact = || match why {
+            Open::Unknown(why) => Claims::new().decide(why),
+            Open::NotInTime(why) => Claims::new().not_in_time(why.clone()),
+            Open::NotAsked(why) => Fact::not_asked(why.clone()),
+        };
+        Self {
+            clipboard: fact(),
+            hyperlinks: fact(),
+        }
+    }
 }
 
 /// Someone who is attached.

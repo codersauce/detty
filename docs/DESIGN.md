@@ -281,7 +281,10 @@ pixels, its own default, through the kernel as if it had been measured.
   machine's memory. It will be off unless asked for, because it creates an object on
   the system.
 
-Colors of the theme, mode 2031 and links aren't asked yet.
+- **The clipboard** (OSC 52) is number 52 in the reply to DA1, for example from
+  Ghostty, foot and tmux. Its absence says nothing, so that is unknown.
+
+Colors of the theme and mode 2031 aren't asked yet.
 
 ### Known terminals
 
@@ -294,9 +297,11 @@ more, and a terminal that isn't in the table is unknown.
 | Unicode placeholders: yes | kitty from 0.28, Ghostty | [kitty](https://sw.kovidgoyal.net/kitty/graphics-protocol/), [Ghostty](https://github.com/ghostty-org/ghostty/blob/main/src/terminal/kitty/graphics_unicode.zig) |
 | Unicode placeholders: no, although Kitty images are accepted | WezTerm, Konsole, contour, iTerm2, Zellij | [ratatui-image](https://github.com/ratatui/ratatui-image/blob/master/src/picker.rs) |
 | iTerm2 images: yes | iTerm2, WezTerm, mintty | [iTerm2](https://iterm2.com/documentation-images.html), [WezTerm](https://wezterm.org/imgcat.html), [mintty](https://github.com/mintty/mintty/wiki/CtrlSeqs) |
+| Links: yes | Alacritty, foot, Ghostty, GNOME Terminal, Hyper, iTerm2, kitty, mintty, Rio, VS Code, WezTerm, Windows Terminal, Xfce Terminal | [OSC 8 adoption](https://github.com/Alhadis/OSC8-Adoption), and [tmux](https://github.com/tmux/tmux/blob/master/tty-features.c) for Rio |
 | The cell size can be in points | iTerm2 | [ratatui-image](https://github.com/ratatui/ratatui-image/blob/master/src/picker.rs) |
 
-VS Code draws images only after the user turns it on, so it isn't in the table.
+VS Code draws images only after the user turns it on, and Konsole shows links only
+then, so they aren't in those rows.
 
 **Placeholders can be asked for since kitty 0.50** (November 2026), with a feature
 query (`a=q,e=T,U=1`). Older terminals answer it like a normal query or not at all,
@@ -314,6 +319,16 @@ placeholders, because all of them get the same bytes.
 
 The terminal around tmux isn't asked: with several clients all of them would answer,
 and tmux keeps the reply to DA1, so nothing would mark the end.
+
+### Clipboard and links through tmux
+
+By default (`set-clipboard external`), tmux ignores OSC 52 from programs: only tmux
+itself sets the clipboard. With `on` it accepts them and passes them on. detty reads
+the option in the same call as the clients, so the default is a certain "no".
+
+tmux sends links only to terminals that it knows to have them, and tells that list
+for each client (`client_termfeatures`). With another multiplexer around tmux, both
+are unknown, because that one decides too.
 
 ## Detecting again
 
@@ -357,7 +372,7 @@ Read from its sources on 2026-12-24:
 | Images: about 15 variables, then a query that always waits its full 60 ms and discards keys typed meanwhile | `capabilities`, ends at DA1, gives the keys back |
 | In tmux, *all* questions, also DA1, go through passthrough. With passthrough off nothing answers. | tmux answers for itself; passthrough only where it is on |
 | Cell size falls back to 10×20 | Unknown stays visible; the editor chooses its own fallback |
-| Clipboard: any `SSH_*` variable means remote, and tmux always means OSC 52 | `locality`, for the clients attached now |
+| Clipboard: any `SSH_*` variable means remote, and tmux always means OSC 52 | `locality`, for the clients attached now, and `capabilities.clipboard`: by default, tmux ignores OSC 52 |
 | Keyboard: asks through crossterm, else guesses from `TERM` | `capabilities.kitty_keyboard` |
 
 `red` can run detached, with frontends that attach. Detection therefore belongs in
@@ -442,8 +457,6 @@ the format by accident. It carries a `schema` number.
 - Drawing, encoding images, or choosing for the program. detty says what is
   possible.
 - `NO_COLOR` and `FORCE_COLOR`: they are wishes, not facts about the terminal.
-- OSC 52 (clipboard) as a capability. `red` would use it, so it is first in line
-  afterwards.
 
 ## Order of work
 

@@ -84,7 +84,8 @@ All of it is tested with described machines and terminal replies. On real ones:
 
 - What detty knows about terminals that can't be asked comes from their sources and
   documentation, not from trying them. Such answers are at most "likely".
-- It doesn't look into links (OSC 8) and the clipboard (OSC 52) yet.
+- Many terminals can set the clipboard (OSC 52) but don't tell, so that is often
+  unknown.
 - Zellij, GNU Screen and herdr are recognised, but don't tell who is attached.
 - A local terminal that is itself seen through VNC, a remote desktop or a browser
   counts as local.

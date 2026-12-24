@@ -4,6 +4,7 @@ use std::{fmt, net::IpAddr};
 
 use crate::{
     fact::{Answer, Fact},
+    identity::Name,
     private::Private,
     system::{Platform, WindowSize},
 };
@@ -29,6 +30,31 @@ pub struct Report {
     pub(crate) dumb: bool,
     /// Who was looking, before the terminal added its own answers.
     pub(crate) found: Found,
+}
+
+impl Report {
+    /// Who gets what this program writes, also at the other end of an ssh login, and
+    /// its version.
+    pub(crate) fn nearest(&self) -> Option<(Name, Option<String>)> {
+        let of_multiplexer = |found: &Multiplexer| {
+            let kind = Name::Multiplexer(*found.kind.value()?);
+            Some((kind, found.version.value().cloned()))
+        };
+        if let Some(nearest) = self.inside.first() {
+            return of_multiplexer(nearest);
+        }
+        self.screens.value()?.iter().find_map(|screen| {
+            let mut path = screen.path.iter();
+            match path.find(|layer| !matches!(layer, Layer::Connection(_)))? {
+                Layer::Multiplexer(multiplexer) => of_multiplexer(multiplexer),
+                Layer::Terminal(terminal) => {
+                    let kind = Name::Terminal(*terminal.kind.value()?);
+                    Some((kind, terminal.version.value().cloned()))
+                }
+                Layer::Connection(_) => None,
+            }
+        })
+    }
 }
 
 /// What [`Detector::detect_again`](crate::Detector::detect_again) compares.
@@ -266,6 +292,9 @@ pub struct Capabilities {
     pub sixel: Fact<Support>,
     /// The Kitty keyboard protocol.
     pub kitty_keyboard: Fact<Support>,
+    /// Setting the clipboard (OSC 52). Many terminals can, but don't tell. A user can
+    /// have forbidden it.
+    pub clipboard: Fact<Support>,
     /// Links on text (OSC 8).
     pub hyperlinks: Fact<Support>,
     /// Updates drawn in one step (mode 2026).
