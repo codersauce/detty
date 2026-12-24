@@ -3,7 +3,7 @@
 
 use detty::{
     Answer, Certainty, Detector, Layer, Locality, MultiplexerKind, Overall, Probe, Report, Screen,
-    Support, TerminalKind,
+    Support, TerminalKind, WindowSize,
     json::{self, Privacy},
     system::{CommandError, FakeSystem, TcpConnection},
 };
@@ -559,4 +559,65 @@ fn tmux_ignores_the_clipboard_by_default_and_passes_links_on() {
     ] {
         assert!(matches!(fact.answer(), Answer::NotAsked { .. }));
     }
+}
+
+#[test]
+fn a_size_that_tmux_made_up_is_unknown() {
+    let window = |cell: (u16, u16)| WindowSize {
+        columns: 80,
+        rows: 23,
+        pixel_width: 80 * cell.0,
+        pixel_height: 23 * cell.1,
+    };
+    let in_window = |cell, reply: &[u8]| {
+        let mut report = detect(in_tmux(&client(501, "")).window_size(window(cell)));
+        let before = report.capabilities.cell.value().copied();
+        let mut probe = Probe::new(&report);
+        probe.feed(reply);
+        probe.finish(&mut report);
+        assert_eq!(report.capabilities.cell.value().copied(), before);
+        let window = *report.capabilities.window.value().expect("a size");
+        (before.map(|size| (size.width, size.height)), window)
+    };
+
+    let (cell, seen) = in_window((16, 32), b"\x1b[6;32;16t\x1b[?1;2;4c");
+    assert_eq!(cell, None);
+    assert_eq!((seen.columns, seen.rows), (80, 23));
+    assert_eq!((seen.pixel_width, seen.pixel_height), (0, 0));
+
+    let (cell, seen) = in_window((9, 18), b"\x1b[6;18;9t\x1b[?1;2;4c");
+    assert_eq!(cell, Some((9, 18)));
+    assert_eq!(seen, window((9, 18)));
+}
+
+#[test]
+fn a_size_that_tmux_made_up_is_unknown_across_ssh_too() {
+    // ssh passes on the size of the window that it runs in.
+    let system = FakeSystem::linux()
+        .parents(&["bash", "sshd-session"])
+        .variable("SSH_CONNECTION", "192.0.2.7 50000 198.51.100.1 22")
+        .variable("TERM", "xterm-256color")
+        .window_size(WindowSize {
+            columns: 80,
+            rows: 23,
+            pixel_width: 1280,
+            pixel_height: 736,
+        });
+    let mut report = detect(system);
+    let mut probe = Probe::new(&report);
+    probe.feed(b"\x1bP>|tmux 3.7c\x1b\\\x1b[6;32;16t\x1b[?1;2;4c");
+    probe.finish(&mut report);
+    assert_eq!(report.capabilities.cell.value(), None);
+    let [screen] = screens(&report) else {
+        panic!("one screen");
+    };
+    assert!(matches!(
+        &screen.path[..],
+        [
+            Layer::Connection(_),
+            Layer::Multiplexer(_),
+            Layer::Terminal(_)
+        ]
+    ));
+    assert_eq!(report.locality.value(), Some(&Overall::Remote));
 }

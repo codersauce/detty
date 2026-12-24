@@ -261,7 +261,6 @@ fn cell(window: &Fact<WindowSize>, in_multiplexer: bool) -> Fact<CellSize> {
     if cell.width == 0 || cell.height == 0 {
         return Claims::new().decide("nobody told the kernel the window size in pixels");
     }
-    // tmux, for example, says 16x32 when no terminal has told it better.
     let (certainty, observation) = if in_multiplexer {
         (
             Hint,

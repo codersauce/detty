@@ -245,8 +245,10 @@ with `--autostart=false`.
 
 **Zellij, screen, herdr.** Recognised, but they don't tell who is attached.
 
-**Cell size from a multiplexer** is only a hint: a detached tmux reports 16x32
-pixels, its own default, through the kernel as if it had been measured.
+**Cell size from a multiplexer** is only a hint. tmux uses 16x32 pixels when no terminal
+has told it a size ([source](https://github.com/tmux/tmux/blob/3.7c/window.c#L419)), and
+passes that on through the kernel and in its own answer, as if it had been measured. So
+16x32 in tmux means unknown, also for the size of the window in pixels.
 
 ## Questions to the terminal
 
@@ -272,9 +274,9 @@ pixels, its own default, through the kernel as if it had been measured.
 - **Strict parser:** exact shapes, length limits, and only printable text kept from
   names and versions. Replies can be written by an attacker. But strict about what
   real terminals send: kitty ends DA1 with an empty number (`?62;c`).
-- **A multiplexer answers for itself.** tmux tells a cell of 16x32 when it doesn't
-  know, and Sixel whenever it was built with it, so both are only hints there. Rex
-  answers even while nobody is attached.
+- **A multiplexer answers for itself.** tmux says that it draws Sixel whenever it was
+  built with it, so that is only a hint there. Rex answers even while nobody is
+  attached.
 - 24-bit color is asked with XTGETTCAP (`RGB`, `Tc`). Only "yes" counts.
 - Nothing is sent when `TERM` is `dumb` or missing, without a terminal, from the
   background, or to Apple Terminal and the Linux console, which may show some of the

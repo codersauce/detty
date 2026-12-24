@@ -157,7 +157,7 @@ fn a_multiplexer_answers_for_a_terminal_it_may_not_know() {
     probe.feed(b"\x1bP>|tmux 3.7\x1b\\\x1b[6;32;16t\x1b[?1;2;4c");
     probe.finish(&mut report);
     let can = &report.capabilities;
-    assert_eq!(can.cell.certainty(), Some(Hint));
+    assert_eq!(can.cell.value(), None);
     assert_eq!(can.sixel.certainty(), Some(Hint));
     let version = report.inside[0].version.value();
     assert_eq!(version.map(String::as_str), Some("3.7"));

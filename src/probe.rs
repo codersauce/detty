@@ -15,8 +15,10 @@ use crate::{
         Claims, Fact, Source,
     },
     identity::{self, Name},
-    quirks,
-    report::{CellSize, Colors, Layer, MultiplexerKind, Report, Support, TerminalKind},
+    layers, quirks,
+    report::{
+        CellSize, Colors, Layer, Multiplexer, MultiplexerKind, Report, Support, TerminalKind,
+    },
 };
 
 /// Something the terminal can be asked.
@@ -391,12 +393,10 @@ fn told<T>(value: T, observation: &str) -> Fact<T> {
 }
 
 fn cell(size: CellSize, name: Option<Name>) -> Fact<CellSize> {
-    let is_made_up = (size.width, size.height) == (16, 32);
+    if quirks::is_made_up(size, name) {
+        return quirks::made_up();
+    }
     let (certainty, observation) = match name {
-        Some(Name::Multiplexer(MultiplexerKind::Tmux)) if is_made_up => (
-            Hint,
-            "tmux told 16x32, which it also says when it doesn't know",
-        ),
         Some(Name::Multiplexer(_)) => (Likely, "the multiplexer told the size of a cell"),
         _ if quirks::tells_points(name) => {
             (Hint, "it told the size of a cell, but can mean points")
@@ -426,25 +426,44 @@ fn support(reaction: Reaction) -> Fact<Support> {
 /// The name belongs to the nearest layer: the multiplexer, or else the terminal.
 fn add_name(report: &mut Report, name: Name, version: Option<String>) {
     let said = "it was asked, and said so";
+    let version = version.map(|version| told(version, said));
+    let add_to = |multiplexer: &mut Multiplexer, kind| {
+        multiplexer.kind.weigh(told(kind, said));
+        if let Some(version) = version.clone() {
+            multiplexer.version.weigh(version);
+        }
+    };
     if let Some(nearest) = report.inside.first_mut() {
         if let Name::Multiplexer(kind) = name {
-            nearest.kind.weigh(told(kind, said));
-            if let Some(version) = version {
-                nearest.version.weigh(told(version, said));
-            }
+            add_to(nearest, kind);
         }
         return;
     }
-    let Name::Terminal(kind) = name else {
-        return;
-    };
     report.screens.change(|screens| {
-        if let [screen] = screens.as_mut_slice()
-            && let Some(Layer::Terminal(terminal)) = screen.path.last_mut()
-        {
-            terminal.kind.weigh(told(kind, said));
-            if let Some(version) = version {
-                terminal.version.weigh(told(version, said));
+        let [screen] = screens.as_mut_slice() else {
+            return;
+        };
+        match name {
+            Name::Terminal(kind) => {
+                if let Some(Layer::Terminal(terminal)) = screen.path.last_mut() {
+                    terminal.kind.weigh(told(kind, said));
+                    if let Some(version) = version.clone() {
+                        terminal.version.weigh(version);
+                    }
+                }
+            }
+            // It is at the other end of an ssh login, or outside of this container.
+            Name::Multiplexer(kind) => {
+                let is_connection = |layer: &Layer| matches!(layer, Layer::Connection(_));
+                let nearest = screen.path.iter().position(|layer| !is_connection(layer));
+                let nearest = nearest.unwrap_or(screen.path.len());
+                if let Some(Layer::Multiplexer(found)) = screen.path.get_mut(nearest) {
+                    add_to(found, kind);
+                } else {
+                    let mut found = layers::unnamed_multiplexer();
+                    add_to(&mut found, kind);
+                    screen.path.insert(nearest, Layer::Multiplexer(found));
+                }
             }
         }
     });
