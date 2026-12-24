@@ -7,7 +7,7 @@ answer comes with its evidence and with how certain it is.
 The background is in [`research/`](research/): [terminals](research/terminals.md),
 [local or remote](research/remote.md) and [Rex](research/rex.md).
 
-Status on 2026-12-24: steps 1 to 4 of the [order of work](#order-of-work) are
+Status on 2026-12-24: all steps but the 5th of the [order of work](#order-of-work) are
 built. The rest is the plan.
 
 ## Three rules
@@ -49,14 +49,14 @@ if let Some(newer) = detector.detect_again(&report) {
 An editor that already reads its own input feeds the probe instead:
 
 ```rust
-let mut probe = detector.probe(&report);
-tty.write_all(probe.questions())?;
+let mut probe = Probe::new(&report);
+tty.write_all(&probe.questions())?;
 
 // In the event loop, for as long as the probe wants bytes:
 let typed = probe.feed(&bytes);
 editor.handle_input(&typed);
 if probe.is_complete() || deadline.has_passed() {
-    editor.handle_input(&probe.finish(&mut report));
+    editor.handle_input(&probe.finish(&mut report).typed);
 }
 ```
 
@@ -315,10 +315,15 @@ and tmux keeps the reply to DA1, so nothing would mark the end.
 
 ## Detecting again
 
-A report is a snapshot. `detect_again(&report)` asks the multiplexer for its
-clients, compares them with the report, and only detects everything again if
-something changed. It returns `None` when nothing did, so it is cheap enough to
-call often.
+A report is a snapshot. `detect_again(&report)` looks again, and returns a new report
+only if somebody came or left, or if the multiplexer passes on sequences in another
+way. The order of the clients doesn't matter, and neither do the terminal's own
+answers. Not in time isn't news: then the old report stays.
+
+It costs as much as the first time, about 80 ms in Rex, nearly all of it for starting
+`rex`. Comparing the list of clients first would need the same call. So an event loop
+calls it from a thread. The new report doesn't have the terminal's answers, because
+another terminal may be looking now.
 
 detty installs no signal handlers and starts no threads of its own. The program calls it
 when it gains focus, is resized or resumes, and with a slow timer if it cares
@@ -448,8 +453,8 @@ Each step is one pull request, and usable by itself.
 3. **The probe engine** and `ask_terminal` (built).
 4. **Known terminals** and images through tmux (built).
 5. **Trying it in `red`**, in its own repository, by the session that works on it.
-6. **Detecting again.** `red` allows one client at a time and asks once per attach,
-   so it can wait.
+6. **Detecting again** (built). `red` allows one client at a time and asks once per
+   attach, so it doesn't need it yet.
 7. **Live tests on Linux** (built): tmux on private sockets, and ssh in a container,
    inside the one CI job.
 

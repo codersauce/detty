@@ -12,7 +12,7 @@ use crate::{
     multiplexers::Asker,
     probe::{Asked, Probe},
     quirks,
-    report::{Capabilities, CellSize, Overall, Report},
+    report::{Capabilities, CellSize, Found, Overall, Report},
     screens::{self, Explorer, Surroundings},
     system::{RealSystem, System, WindowSize, tty::Tty},
     viewpoint::Viewpoint,
@@ -139,6 +139,20 @@ impl<S: System> Detector<S> {
         self.detect_within(self.asking_limit)
     }
 
+    /// Looks again who is attached. Returns a new report if that has changed, and
+    /// nothing if it hasn't, or if the answer didn't come in time.
+    ///
+    /// Call it when the program gains focus, is resized or resumes. It costs as
+    /// much as [`detect`](Self::detect), so an event loop should call it from
+    /// another thread. The new report doesn't have the terminal's answers yet: ask
+    /// again, with [`Probe`] if something else already reads the input.
+    #[must_use]
+    pub fn detect_again(&self, previous: &Report) -> Option<Report> {
+        let report = self.detect();
+        let is_news = !report.found.is_late() && !report.found.is_like(&previous.found);
+        is_news.then_some(report)
+    }
+
     fn detect_within(&self, asking_limit: Option<Duration>) -> Report {
         let host = host::detect(&self.system);
         let asker = Asker::new(&self.system, asking_limit);
@@ -148,10 +162,15 @@ impl<S: System> Detector<S> {
             .overridden_locality()
             .unwrap_or_else(|| screens::overall(&surroundings.screens));
         let capabilities = self.capabilities(&surroundings);
-        Report {
-            host,
+        let found = Found {
             inside: surroundings.inside.into_iter().collect(),
             screens: surroundings.screens,
+        };
+        Report {
+            host,
+            inside: found.inside.clone(),
+            screens: found.screens.clone(),
+            found,
             locality,
             capabilities,
             dumb: self

@@ -2,7 +2,7 @@
 //! invented; the addresses come from the ranges reserved for documentation.
 
 use detty::{
-    Answer, Certainty, Detector, Layer, Locality, MultiplexerKind, Overall, Report, Screen,
+    Answer, Certainty, Detector, Layer, Locality, MultiplexerKind, Overall, Probe, Report, Screen,
     Support, TerminalKind,
     json::{self, Privacy},
     system::{CommandError, FakeSystem, TcpConnection},
@@ -395,4 +395,38 @@ fn kitty_images_through_tmux_need_the_option_and_every_terminal() {
     assert_eq!(answer("on", ""), None);
     // Before 3.3 there was no option, and everything passed.
     assert_eq!(answer("", &ghostty), Some(Support::Yes));
+}
+
+#[test]
+fn only_who_is_attached_is_news() {
+    let with = |clients: &[String]| Detector::with_system(in_tmux(&clients.concat()));
+    let (one, other) = (client(501, "foot(1.25.0)"), client(502, "ghostty 1.3.0"));
+    let both = [one.clone(), other.clone()];
+
+    let mut report = with(&both).detect();
+    assert_eq!(with(&both).detect_again(&report), None);
+    let turned = [other.clone(), one.clone()];
+    assert_eq!(with(&turned).detect_again(&report), None);
+
+    // What the terminal says itself isn't news either.
+    let mut probe = Probe::new(&report);
+    probe.feed(b"\x1bP>|tmux 9.9\x1b\\\x1b[?62;4c");
+    probe.finish(&mut report);
+    assert_eq!(with(&both).detect_again(&report), None);
+
+    let newer = with(&[one]).detect_again(&report).expect("somebody left");
+    assert_eq!(screens(&newer).len(), 1);
+    assert!(with(&[]).detect_again(&newer).is_some());
+}
+
+#[test]
+fn an_answer_that_is_late_is_not_news() {
+    let report = detect(in_tmux(&client(501, "")));
+    let busy = program_in_tmux().command(&["tmux"], Err(CommandError::TimedOut));
+    assert_eq!(Detector::with_system(busy).detect_again(&report), None);
+    // But the answer that follows a late one is.
+    let busy = program_in_tmux().command(&["tmux"], Err(CommandError::TimedOut));
+    let late = detect(busy);
+    let detector = Detector::with_system(in_tmux(&client(501, "")));
+    assert!(detector.detect_again(&late).is_some());
 }
