@@ -279,7 +279,12 @@ impl Probe {
             None => placeholders(asked, nearest.as_ref()),
         });
         can.synchronized_output
-            .weigh(support(Question::SynchronizedOutput));
+            .weigh(match asked.reaction(Question::SynchronizedOutput) {
+                // Newer versions of Konsole can do it, but don't know the question.
+                Reaction::Silent if self.skipped.is_none() => Claims::new()
+                    .decide("it didn't answer, and some terminals can do it but don't tell"),
+                _ => support(Question::SynchronizedOutput),
+            });
         let clipboard = match self.skipped {
             Some(why) => Fact::not_asked(why),
             None => self.clipboard(multiplexer),

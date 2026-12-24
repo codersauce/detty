@@ -90,6 +90,17 @@ fn modes_have_more_states_than_on_and_off() {
 }
 
 #[test]
+fn silence_about_synchronized_output_is_no_answer() {
+    // Newer versions of Konsole can do it, and don't answer.
+    let (report, asked) = ask(&[DONE]);
+    assert_eq!(report.capabilities.synchronized_output.value(), None);
+    assert_eq!(
+        asked.reaction(Question::SynchronizedOutput),
+        Reaction::Silent
+    );
+}
+
+#[test]
 fn a_cell_without_a_size_is_no_answer() {
     let (report, asked) = ask(&[b"\x1b[6;0;0t", DONE]);
     assert_eq!(report.capabilities.cell.value(), None);
