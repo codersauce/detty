@@ -475,22 +475,6 @@ mod processes {
         Some((arguments, rest))
     }
 
-    #[cfg(test)]
-    mod tests {
-        use super::split;
-
-        #[test]
-        fn the_environment_follows_the_arguments() {
-            let mut buffer = 2i32.to_ne_bytes().to_vec();
-            buffer.extend_from_slice(b"/bin/sh\0\0\0sh\0A=not this\0A=this\0B=2\0");
-            let (arguments, environment) = split(&buffer).expect("both parts");
-            assert_eq!(arguments, ["sh", "A=not this"]);
-            assert_eq!(environment, b"A=this\0B=2\0");
-            assert_eq!(split(b"\x02\0\0\0/bin/sh\0\0sh"), None);
-            assert_eq!(split(b""), None);
-        }
-    }
-
     /// The short form can be read for every process. The long one can't: a login
     /// shell's parent is `login`, which runs as root.
     const PROC_PIDT_SHORTBSDINFO: libc::c_int = 13;
@@ -658,6 +642,22 @@ mod processes {
         let length = unsafe { libc::proc_pidpath(pid, buffer.as_mut_ptr().cast(), size) };
         let length = usize::try_from(length).ok().filter(|length| *length > 0)?;
         Some(String::from_utf8_lossy(buffer.get(..length)?).into_owned())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::split;
+
+        #[test]
+        fn the_environment_follows_the_arguments() {
+            let mut buffer = 2i32.to_ne_bytes().to_vec();
+            buffer.extend_from_slice(b"/bin/sh\0\0\0sh\0A=not this\0A=this\0B=2\0");
+            let (arguments, environment) = split(&buffer).expect("both parts");
+            assert_eq!(arguments, ["sh", "A=not this"]);
+            assert_eq!(environment, b"A=this\0B=2\0");
+            assert_eq!(split(b"\x02\0\0\0/bin/sh\0\0sh"), None);
+            assert_eq!(split(b""), None);
+        }
     }
 }
 
