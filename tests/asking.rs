@@ -61,6 +61,7 @@ fn with_rex(system: FakeSystem) -> FakeSystem {
 }
 
 fn with_rex_clients(system: FakeSystem, clients: &str) -> FakeSystem {
+    // Its answers come after the ones that a test has given already.
     let block = r#"{"session_id": "s1", "block": {"host_id": "h1"}}"#;
     let server = r#"{"host_id": "h1", "rex_version": "1.0.2"}"#;
     system
@@ -314,7 +315,11 @@ fn a_program_directly_in_rex_is_shown_by_its_app() {
 
 /// This program in a block of a Rex server on this Mac.
 fn in_rex(clients: &[&str]) -> FakeSystem {
-    let system = FakeSystem::mac()
+    in_rex_on(FakeSystem::mac(), clients)
+}
+
+fn in_rex_on(system: FakeSystem, clients: &[&str]) -> FakeSystem {
+    let system = system
         .parents(&["fish", "rex"])
         .variable("REX_SERVER", "unix:///run/rex.sock")
         .variable("REX_BLOCK", "b1");
@@ -392,6 +397,17 @@ fn a_tablet_that_comes_or_leaves_is_news_and_a_command_is_not() {
         .detect_again(&both)
         .expect("somebody left");
     assert_eq!(left.locality.value(), Some(&Overall::Remote));
+}
+
+#[test]
+fn one_late_answer_of_rex_is_not_news() {
+    let report = detect(in_rex(&[APP_ON_THIS_MAC, APP_ON_A_TABLET]));
+    for late in ["block", "client", "whoami"] {
+        let busy = FakeSystem::mac().command(&["rex", late], Err(CommandError::TimedOut));
+        let busy = in_rex_on(busy, &[APP_ON_THIS_MAC, APP_ON_A_TABLET]);
+        let newer = Detector::with_system(busy).detect_again(&report);
+        assert_eq!(newer, None, "{late}");
+    }
 }
 
 /// A login from an ssh client on the same machine, whose parents are given.

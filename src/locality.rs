@@ -10,7 +10,10 @@ use crate::{
         Certainty::{Certain, Hint, Likely},
         Claims, Fact, Source, Stance,
     },
-    multiplexers::rex::{App, Route},
+    multiplexers::{
+        Open,
+        rex::{App, Route},
+    },
     programs::{Role, recognise},
     report::{Container, Host, Locality, Machine, Overall, Screen, Transport},
     system::{Platform, System},
@@ -148,7 +151,10 @@ fn claim_from_environment<S: System>(
 /// Decides for an app that Rex lists.
 pub(crate) fn of_app(system: &impl System, app: &App) -> Fact<Locality> {
     let mut claims = Claims::new();
-    let same_machine = app.server_shares_files == Some(true);
+    if let Err(Open::NotInTime(why)) = &app.server_shares_files {
+        return claims.not_in_time(why.clone());
+    }
+    let same_machine = app.server_shares_files == Ok(true);
     match app.route {
         // Both ends would then be somewhere else, or only one of them.
         _ if !same_machine => claims.note(
@@ -256,7 +262,7 @@ pub(crate) fn shares_files(host: &Host, locality: &Fact<Locality>) -> Fact<bool>
 /// The same for an app that uses a socket of the Rex server. Rex tells this
 /// apart from where the screen is.
 pub(crate) fn app_shares_files(host: &Host, app: &App, locality: &Fact<Locality>) -> Fact<bool> {
-    if app.route == Route::Socket && app.server_shares_files == Some(false) {
+    if app.route == Route::Socket && app.server_shares_files == Ok(false) {
         return Fact::known(
             false,
             Likely,
@@ -363,7 +369,7 @@ mod tests {
             process: Some(70),
             address: None,
             device: None,
-            server_shares_files: Some(true),
+            server_shares_files: Ok(true),
         }
     }
 
@@ -406,7 +412,7 @@ mod tests {
         let host = crate::host::detect(&system);
         for route in [Route::Socket, Route::Tailscale] {
             let mut app = app(route);
-            app.server_shares_files = Some(false);
+            app.server_shares_files = Ok(false);
             let locality = of_app(&system, &app);
             assert_eq!(locality.value(), None);
             let shared = app_shares_files(&host, &app, &locality);

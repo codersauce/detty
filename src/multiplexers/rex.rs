@@ -26,7 +26,7 @@ pub(crate) struct App {
     pub(crate) device: Option<Private<String>>,
     /// Whether the block belongs to the same machine and account as the server.
     /// This is about files; it doesn't say where a screen is.
-    pub(crate) server_shares_files: Option<bool>,
+    pub(crate) server_shares_files: Result<bool, Open>,
 }
 
 /// How the client reached the server.
@@ -77,16 +77,19 @@ pub(crate) fn ask<S: System>(
     let parse = |output: String| {
         serde_json::from_str::<Value>(&output).map_err(|_| Open::from("Rex's answer can't be read"))
     };
-    // The last one is only for the version and the question about files.
-    let server = server.and_then(parse).unwrap_or_default();
-    read(&parse(block?)?, &parse(clients?)?, &server)
+    // Without the last one, it is still known who is attached.
+    let server = server.and_then(parse);
+    read(&parse(block?)?, &parse(clients?)?, server.as_ref())
 }
 
-fn read(block: &Value, clients: &Value, server: &Value) -> Result<Session, Open> {
+fn read(block: &Value, clients: &Value, server: Result<&Value, &Open>) -> Result<Session, Open> {
     let session = text(block, "/session_id").ok_or("Rex doesn't tell the session of this block")?;
-    let server_shares_files = text(block, "/block/host_id")
-        .zip(text(server, "/host_id"))
-        .map(|(block, server)| block == server);
+    let server_shares_files = server.map_err(Clone::clone).and_then(|server| {
+        text(block, "/block/host_id")
+            .zip(text(server, "/host_id"))
+            .map(|(block, server)| block == server)
+            .ok_or_else(|| "Rex doesn't tell the machine of this block".into())
+    });
     // An answer without a list isn't the same as a list without clients.
     let clients = match clients.get("clients") {
         Some(Value::Array(clients)) => clients.as_slice(),
@@ -96,12 +99,15 @@ fn read(block: &Value, clients: &Value, server: &Value) -> Result<Session, Open>
     let apps = one_per_app(clients)
         .into_iter()
         .filter(|client| is_screen(client) && shows(client, session))
-        .map(|client| Attached::App(app(client, server_shares_files)))
+        .map(|client| Attached::App(app(client, server_shares_files.clone())))
         .collect();
     Ok(Session {
         passthrough: None,
         passes: Passes::unknown("Rex doesn't tell"),
-        version: text(server, "/rex_version").and_then(plain_text),
+        version: server
+            .ok()
+            .and_then(|server| text(server, "/rex_version"))
+            .and_then(plain_text),
         clients: apps,
     })
 }
@@ -144,7 +150,7 @@ fn is_screen(client: &Value) -> bool {
     !(is_program || is_machine || is_lost)
 }
 
-fn app(client: &Value, server_shares_files: Option<bool>) -> App {
+fn app(client: &Value, server_shares_files: Result<bool, Open>) -> App {
     let through_login_server = client
         .pointer("/principal/path")
         .and_then(Value::as_array)
@@ -199,7 +205,7 @@ mod tests {
     fn apps(clients: &Value) -> Vec<App> {
         let block = json!({"session_id": "s", "block": {"host_id": "h1"}});
         let server = json!({"host_id": "h1", "rex_version": "1.0.2"});
-        read(&block, &json!({ "clients": clients }), &server)
+        read(&block, &json!({ "clients": clients }), Ok(&server))
             .expect("a list of clients")
             .clients
             .into_iter()
@@ -279,7 +285,7 @@ mod tests {
             assert_eq!(apps(&empty), []);
         }
         for broken in [json!({}), json!({"clients": {"a": 1}}), json!([])] {
-            assert!(read(&json!({}), &broken, &json!({})).is_err());
+            assert!(read(&json!({}), &broken, Ok(&json!({}))).is_err());
         }
         // Someone is there, even if we can't tell who.
         assert_eq!(apps(&json!([{}])).len(), 1);
