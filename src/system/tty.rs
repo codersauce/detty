@@ -148,9 +148,11 @@ impl Tty {
                 return Ok(false);
             }
             let mut time = libc::timeval {
-                tv_sec: remaining.as_secs().try_into().unwrap_or(libc::time_t::MAX),
-                // Below a million, so it fits. One more, so it is never zero.
-                tv_usec: (remaining.subsec_micros().min(999_998) + 1) as libc::suseconds_t,
+                // Both fit: at most an hour in one round, and below a million. The types
+                // differ between systems, and their names are deprecated for musl.
+                tv_sec: remaining.as_secs().min(3600) as _,
+                // One more, so it is never zero.
+                tv_usec: (remaining.subsec_micros().min(999_998) + 1) as _,
             };
             // SAFETY: the set is initialised, the descriptor is below FD_SETSIZE,
             // and all pointers are valid for the call.
