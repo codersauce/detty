@@ -15,6 +15,20 @@ use crate::{
 pub(crate) mod rex;
 pub(crate) mod tmux;
 
+/// Why a multiplexer didn't tell who is attached.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Open {
+    Unknown(String),
+    NotInTime(String),
+    NotAsked(String),
+}
+
+impl<T: Into<String>> From<T> for Open {
+    fn from(why: T) -> Self {
+        Self::Unknown(why.into())
+    }
+}
+
 /// What a multiplexer says about the session that a program is in.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Session {
@@ -41,7 +55,7 @@ pub(crate) struct Asker<'a, S> {
     /// The time for each program, or nothing if asking is turned off.
     limit: Option<Duration>,
     spent: RefCell<HashMap<MultiplexerKind, Duration>>,
-    answers: RefCell<HashMap<Vec<String>, Result<String, String>>>,
+    answers: RefCell<HashMap<Vec<String>, Result<String, Open>>>,
 }
 
 impl<'a, S: System> Asker<'a, S> {
@@ -62,58 +76,76 @@ impl<'a, S: System> Asker<'a, S> {
         self.limit.is_none()
     }
 
-    /// Runs the first of `programs` that exists. An error says why there is no
-    /// answer.
+    /// Runs the first of `programs` that exists, once for each list of arguments
+    /// and all at the same time. An error says why there is no answer.
     fn run(
         &self,
         kind: MultiplexerKind,
         programs: &[String],
-        arguments: &[&str],
-    ) -> Result<String, String> {
-        let key: Vec<String> = programs
+        argument_lists: &[&[&str]],
+    ) -> Vec<Result<String, Open>> {
+        let key = |arguments: &[&str]| -> Vec<String> {
+            let arguments = arguments.iter().map(ToString::to_string);
+            programs.iter().cloned().chain(arguments).collect()
+        };
+        let new: Vec<&[&str]> = argument_lists
             .iter()
-            .cloned()
-            .chain(arguments.iter().map(ToString::to_string))
+            .copied()
+            .filter(|arguments| !self.answers.borrow().contains_key(&key(arguments)))
             .collect();
-        if let Some(answer) = self.answers.borrow().get(&key) {
-            return answer.clone();
+        let results = self.run_now(kind, programs, &new);
+        let mut answers = self.answers.borrow_mut();
+        for (arguments, result) in new.into_iter().zip(results) {
+            answers.insert(key(arguments), result);
         }
-        let answer = self.run_now(kind, programs, arguments);
-        self.answers.borrow_mut().insert(key, answer.clone());
-        answer
+        argument_lists
+            .iter()
+            .map(|arguments| answers[&key(arguments)].clone())
+            .collect()
     }
 
     fn run_now(
         &self,
         kind: MultiplexerKind,
         programs: &[String],
-        arguments: &[&str],
-    ) -> Result<String, String> {
+        argument_lists: &[&[&str]],
+    ) -> Vec<Result<String, Open>> {
         let limit = self.limit.unwrap_or_default();
         for program in programs {
             let spent = self.spent.borrow().get(&kind).copied().unwrap_or_default();
             let remaining = limit.saturating_sub(spent);
             if remaining.is_zero() {
-                return Err(format!("{kind} didn't answer in time"));
+                let late = Err(not_in_time(kind));
+                return vec![late; argument_lists.len()];
             }
             let start = Instant::now();
-            let result = self.system.run(program, arguments, remaining);
-            let spent = match result {
-                Err(CommandError::TimedOut) => limit,
-                _ => spent + start.elapsed(),
+            let results = self.system.run(program, argument_lists, remaining);
+            let spent = if results.contains(&Err(CommandError::TimedOut)) {
+                limit
+            } else {
+                spent + start.elapsed()
             };
             self.spent.borrow_mut().insert(kind, spent);
-            match result {
-                Ok(output) => return Ok(output),
-                Err(CommandError::NotFound) => {}
-                Err(CommandError::TimedOut) => {
-                    return Err(format!("{kind} didn't answer in time"));
-                }
-                Err(CommandError::Failed) => return Err(format!("{kind} refused to answer")),
+            if results.contains(&Err(CommandError::NotFound)) {
+                continue;
             }
+            return results
+                .into_iter()
+                .map(|result| {
+                    result.map_err(|error| match error {
+                        CommandError::TimedOut => not_in_time(kind),
+                        _ => format!("{kind} refused to answer").into(),
+                    })
+                })
+                .collect();
         }
-        Err(format!("the command of {kind} wasn't found"))
+        let missing = Err(format!("the command of {kind} wasn't found").into());
+        vec![missing; argument_lists.len()]
     }
+}
+
+fn not_in_time(kind: MultiplexerKind) -> Open {
+    Open::NotInTime(format!("{kind} didn't answer in time"))
 }
 
 /// The command of a multiplexer: first the program that its server runs, since

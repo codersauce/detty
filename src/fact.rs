@@ -120,6 +120,12 @@ pub enum Answer<T> {
         /// The reason, in words.
         why: String,
     },
+    /// We asked, and the time was over before the answer came. Asking again later
+    /// can give one.
+    NotInTime {
+        /// The reason, in words.
+        why: String,
+    },
     /// We didn't look.
     NotAsked {
         /// The reason, in words.
@@ -182,6 +188,7 @@ impl<T> Fact<T> {
         let open = match &self.answer {
             Answer::Known { value, certainty } => return answer(value, *certainty),
             Answer::Unknown { why } => Answer::Unknown { why: why.clone() },
+            Answer::NotInTime { why } => Answer::NotInTime { why: why.clone() },
             Answer::NotAsked { why } => Answer::NotAsked { why: why.clone() },
         };
         Fact {
@@ -283,13 +290,22 @@ impl<T: PartialEq> Claims<T> {
 
     /// Leaves the question open because somebody else has to be asked first.
     pub(crate) fn not_asked(self, why: impl Into<String>) -> Fact<T> {
+        self.leave_open(Answer::NotAsked { why: why.into() })
+    }
+
+    /// Leaves the question open because the answer took too long.
+    pub(crate) fn not_in_time(self, why: impl Into<String>) -> Fact<T> {
+        self.leave_open(Answer::NotInTime { why: why.into() })
+    }
+
+    fn leave_open(self, answer: Answer<T>) -> Fact<T> {
         let evidence = self.claims.into_iter().map(|claim| Evidence {
             source: claim.source,
             observation: claim.observation,
             stance: Stance::Neutral,
         });
         Fact {
-            answer: Answer::NotAsked { why: why.into() },
+            answer,
             evidence: evidence.collect(),
         }
     }

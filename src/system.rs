@@ -75,18 +75,15 @@ pub trait System {
     fn process_arguments(&self, id: u32) -> Option<Vec<String>>;
     /// The ID of the user that runs this program.
     fn user_id(&self) -> u32;
-    /// Runs a program without input and returns what it prints. It is stopped
-    /// when the time is over.
-    ///
-    /// # Errors
-    ///
-    /// If the program can't be started, fails, or takes too long.
+    /// Runs a program once for each list of arguments, all at the same time and
+    /// without input. Returns what each run printed. What still runs when the time
+    /// is over is stopped.
     fn run(
         &self,
         program: &str,
-        arguments: &[&str],
+        argument_lists: &[&[&str]],
         limit: Duration,
-    ) -> Result<String, CommandError>;
+    ) -> Vec<Result<String, CommandError>>;
     /// The start of a small text file, such as those in `/proc`.
     fn read_file(&self, path: &str) -> Option<String>;
     /// The target of a symbolic link.

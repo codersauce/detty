@@ -7,7 +7,7 @@ use std::net::{IpAddr, SocketAddr};
 
 use serde_json::Value;
 
-use super::{Asker, Attached, Session, programs};
+use super::{Asker, Attached, Open, Session, programs};
 use crate::{
     environment::plain_text, private::Private, report::MultiplexerKind::Rex, system::System,
     viewpoint::Viewpoint,
@@ -47,7 +47,7 @@ pub(crate) fn ask<S: System>(
     asker: &Asker<'_, S>,
     viewpoint: &Viewpoint<'_, S>,
     executable: Option<String>,
-) -> Result<Session, String> {
+) -> Result<Session, Open> {
     let variable = |name| {
         viewpoint
             .session_variable(name)
@@ -58,26 +58,32 @@ pub(crate) fn ask<S: System>(
     let server = variable("REX_SERVER")?;
     let block = variable("REX_BLOCK")?;
     let programs = programs(executable, "rex");
-    let run = |arguments: &[&str]| {
-        let mut all = vec!["--autostart=false", "--server", &server];
-        all.extend(arguments);
-        all.push("--json");
-        let output = asker.run(Rex, &programs, &all)?;
-        serde_json::from_str::<Value>(&output).map_err(|_| "Rex's answer can't be read".to_owned())
+    let common = ["--autostart=false", "--server", &server];
+    // `--json` belongs to the subcommand, so it can't come before it.
+    let question = |command: &[&'static str]| [&common[..], command, &["--json"]].concat();
+    // Every `rex` takes a while to start, so all questions go out together. That is
+    // why the clients of all sessions are listed and chosen here.
+    let mut inspect = question(&["block", "inspect"]);
+    inspect.push(&block);
+    let questions = [
+        &inspect[..],
+        &question(&["client", "ls"]),
+        &question(&["whoami"]),
+    ];
+    let [block, clients, server] = asker
+        .run(Rex, &programs, &questions)
+        .try_into()
+        .map_err(|_| "Rex wasn't asked")?;
+    let parse = |output: String| {
+        serde_json::from_str::<Value>(&output).map_err(|_| Open::from("Rex's answer can't be read"))
     };
-
-    let block = run(&["block", "inspect", &block])?;
-    let session = text(&block, "/session_id")
-        .filter(|session| !session.starts_with('-'))
-        .ok_or("Rex doesn't tell the session of this block")?
-        .to_owned();
-    let clients = run(&["client", "ls", "--session", &session])?;
-    // Only for the version and the question about files, so it may fail.
-    let server = run(&["whoami"]).unwrap_or_default();
-    read(&block, &clients, &server)
+    // The last one is only for the version and the question about files.
+    let server = server.and_then(parse).unwrap_or_default();
+    read(&parse(block?)?, &parse(clients?)?, &server)
 }
 
-fn read(block: &Value, clients: &Value, server: &Value) -> Result<Session, String> {
+fn read(block: &Value, clients: &Value, server: &Value) -> Result<Session, Open> {
+    let session = text(block, "/session_id").ok_or("Rex doesn't tell the session of this block")?;
     let server_shares_files = text(block, "/block/host_id")
         .zip(text(server, "/host_id"))
         .map(|(block, server)| block == server);
@@ -89,7 +95,7 @@ fn read(block: &Value, clients: &Value, server: &Value) -> Result<Session, Strin
     };
     let apps = one_per_app(clients)
         .into_iter()
-        .filter(|client| is_screen(client))
+        .filter(|client| is_screen(client) && shows(client, session))
         .map(|client| Attached::App(app(client, server_shares_files)))
         .collect();
     Ok(Session {
@@ -113,6 +119,15 @@ fn one_per_app(clients: &[Value]) -> Vec<&Value> {
         }
     }
     apps
+}
+
+/// Whether the client is attached to the session. If it doesn't say, it counts:
+/// somebody may be looking.
+fn shows(client: &Value, session: &str) -> bool {
+    client
+        .get("session_ids")
+        .and_then(Value::as_array)
+        .is_none_or(|sessions| sessions.iter().any(|one| one == session))
 }
 
 /// Whether a person looks at this client.
@@ -210,6 +225,21 @@ mod tests {
             assert!(apps[0].is_rex_app);
             assert_eq!(apps[0].version.as_deref(), Some("1.0.2"));
         }
+    }
+
+    #[test]
+    fn only_clients_of_this_session_count() {
+        let of = |sessions: Value| json!({"principal": {}, "session_ids": sessions});
+        assert_eq!(
+            apps(&json!([
+                of(json!(["s", "t"])),
+                of(json!(["t"])),
+                of(json!([]))
+            ]))
+            .len(),
+            1
+        );
+        assert_eq!(apps(&json!([of(json!(null))])).len(), 1);
     }
 
     #[test]

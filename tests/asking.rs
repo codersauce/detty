@@ -60,7 +60,7 @@ fn with_rex(system: FakeSystem) -> FakeSystem {
     system
         .processes(70, &["Rex"])
         .command(&["rex", "block", "inspect"], Ok(block))
-        .command(&["rex", "client", "ls", "s1"], Ok(clients))
+        .command(&["rex", "client", "ls"], Ok(clients))
         .command(&["rex", "whoami"], Ok(server))
 }
 
@@ -149,6 +149,11 @@ fn tmux_inside_rex_leads_to_the_app() {
     assert!(of_rex.clone().count() == 3);
     for call in of_rex {
         assert!(call.contains("--autostart=false"), "{call}");
+        // rex refuses it before the subcommand.
+        let command = ["inspect", "ls", "whoami"]
+            .iter()
+            .find_map(|one| call.find(one));
+        assert!(command < call.find("--json"), "{call}");
     }
 }
 
@@ -162,15 +167,17 @@ fn a_multiplexer_that_hangs_costs_its_time_once() {
     let report = detect(system.clone());
     let calls = system.calls().list();
     let to_rex = calls.iter().filter(|call| call.starts_with("rex ")).count();
-    assert_eq!(to_rex, 1, "{calls:#?}");
+    // The three questions about the first block, at the same time, and no more.
+    assert_eq!(to_rex, 3, "{calls:#?}");
 
     // The people are there; only what they look at is unknown.
     assert_eq!(screens(&report).len(), 3);
     for screen in screens(&report) {
         assert_eq!(path(screen), ["Rex"]);
-        assert_eq!(screen.locality.value(), None);
+        assert!(matches!(screen.locality.answer(), Answer::NotInTime { .. }));
     }
-    assert_eq!(report.locality.value(), None);
+    // Worth asking again, unlike an answer that stays unknown.
+    assert!(matches!(report.locality.answer(), Answer::NotInTime { .. }));
 }
 
 #[test]
@@ -186,8 +193,11 @@ fn no_answer_is_unknown_and_not_an_empty_list() {
             Some(&MultiplexerKind::Tmux),
             "{error:?}"
         );
-        assert!(matches!(report.screens.answer(), Answer::Unknown { .. }));
-        assert_eq!(report.locality.value(), None);
+        let answer = report.locality.answer();
+        match error {
+            CommandError::TimedOut => assert!(matches!(answer, Answer::NotInTime { .. })),
+            _ => assert!(matches!(answer, Answer::Unknown { .. })),
+        }
     }
 }
 

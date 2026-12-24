@@ -6,6 +6,7 @@ use crate::{
     ancestry::{Ancestry, End},
     environment::{self, SshLogin},
     fact::{
+        Answer,
         Certainty::{Certain, Hint, Likely},
         Claims, Fact, Source, Stance,
     },
@@ -291,6 +292,10 @@ pub(crate) fn of_several(screens: &[Screen]) -> Fact<Overall> {
             claims.claim(answer, certainty, Source::Multiplexer, seen);
         }
         _ => claims.note(Source::Multiplexer, seen),
+    }
+    let missed = |screen: &Screen| matches!(screen.locality.answer(), Answer::NotInTime { .. });
+    if answer.is_none() && screens.iter().any(missed) {
+        return claims.not_in_time("the answer about some of the screens came too late");
     }
     claims.decide("it isn't known where some of the screens are")
 }

@@ -21,8 +21,9 @@ const LOCALITY_VARIABLE: &str = "DETTY_LOCALITY";
 
 const NOT_BUILT: &str = "asking the terminal isn't built yet";
 
-/// The time that tmux and Rex get, each, for all questions together.
-const DEFAULT_ASKING_LIMIT: Duration = Duration::from_millis(500);
+/// The time that tmux and Rex get, each, for all questions together. Usually they
+/// need less than a tenth of it, but a busy machine can take most of it.
+const DEFAULT_ASKING_LIMIT: Duration = Duration::from_secs(1);
 
 /// Finds out where this program runs and what shows it.
 ///
@@ -72,19 +73,39 @@ impl<S: System> Detector<S> {
     /// Sets how long tmux and Rex may take, each, for all questions together.
     /// `None` turns asking off, so that no other program is started.
     ///
-    /// The default is half a second for each.
+    /// The default is one second for each. What takes longer is
+    /// [`Answer::NotInTime`](crate::Answer::NotInTime), and worth asking again.
     #[must_use]
     pub const fn ask_multiplexers(mut self, limit: Option<Duration>) -> Self {
         self.asking_limit = limit;
         self
     }
 
+    /// Like [`detect`](Self::detect), but asks nobody. This takes about a
+    /// millisecond, so a program can start with it and get the rest later:
+    ///
+    /// ```
+    /// let detector = detty::Detector::new();
+    /// let first = detector.detect_quickly();
+    /// let rest = std::thread::spawn(move || detector.detect());
+    /// // Draw something with `first`, and use the full report when it is there.
+    /// # let _ = (first, rest.join());
+    /// ```
+    #[must_use]
+    pub fn detect_quickly(&self) -> Report {
+        self.detect_within(None)
+    }
+
     /// Looks at the environment, the process tree and the operating system, and
     /// asks tmux or Rex who is attached.
     #[must_use]
     pub fn detect(&self) -> Report {
+        self.detect_within(self.asking_limit)
+    }
+
+    fn detect_within(&self, asking_limit: Option<Duration>) -> Report {
         let host = host::detect(&self.system);
-        let asker = Asker::new(&self.system, self.asking_limit);
+        let asker = Asker::new(&self.system, asking_limit);
         let surroundings =
             Explorer::new(&host, &asker).explore(&Viewpoint::this_program(&self.system));
         let locality = self

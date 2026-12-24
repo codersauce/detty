@@ -1,10 +1,13 @@
 //! `detty`: prints everything the library found, and why.
 
-use std::{io::Write, process::ExitCode};
+use std::{io::Write, process::ExitCode, time::Duration};
 
 use detty::{Detector, json, json::Privacy};
 
 mod text;
+
+/// A person who runs the command prefers an answer to a quick one.
+const ASKING_LIMIT: Duration = Duration::from_secs(5);
 
 const HELP: &str = "\
 Shows where this program runs, what shows it, whether the screen is on this
@@ -24,7 +27,7 @@ Set DETTY_LOCALITY to local, remote or mixed to override that answer.
 fn main() -> ExitCode {
     let mut as_json = false;
     let mut privacy = Privacy::Hide;
-    let mut detector = Detector::new();
+    let mut detector = Detector::new().ask_multiplexers(Some(ASKING_LIMIT));
     for argument in std::env::args().skip(1) {
         match argument.as_str() {
             "--json" => as_json = true,

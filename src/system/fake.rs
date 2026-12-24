@@ -200,6 +200,19 @@ impl FakeSystem {
         self
     }
 
+    fn run_one(&self, program: &str, arguments: &[&str]) -> Result<String, CommandError> {
+        self.calls.add(format!("{program} {}", arguments.join(" ")));
+        self.commands
+            .iter()
+            .find(|command| {
+                let (first, rest) = command.words.split_first().expect("a program");
+                first == program && rest.iter().all(|word| arguments.contains(&word.as_str()))
+            })
+            .map_or(Err(CommandError::NotFound), |command| {
+                command.result.clone()
+            })
+    }
+
     /// The commands that this system and its clones have run.
     #[must_use]
     pub fn calls(&self) -> Calls {
@@ -274,19 +287,13 @@ impl System for FakeSystem {
     fn run(
         &self,
         program: &str,
-        arguments: &[&str],
+        argument_lists: &[&[&str]],
         _limit: Duration,
-    ) -> Result<String, CommandError> {
-        self.calls.add(format!("{program} {}", arguments.join(" ")));
-        self.commands
+    ) -> Vec<Result<String, CommandError>> {
+        argument_lists
             .iter()
-            .find(|command| {
-                let (first, rest) = command.words.split_first().expect("a program");
-                first == program && rest.iter().all(|word| arguments.contains(&word.as_str()))
-            })
-            .map_or(Err(CommandError::NotFound), |command| {
-                command.result.clone()
-            })
+            .map(|arguments| self.run_one(program, arguments))
+            .collect()
     }
 
     fn read_file(&self, path: &str) -> Option<String> {
