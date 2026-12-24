@@ -3,7 +3,7 @@
 use std::{fmt, net::IpAddr};
 
 use crate::{
-    fact::Fact,
+    fact::{Answer, Fact},
     private::Private,
     system::{Platform, WindowSize},
 };
@@ -27,6 +27,43 @@ pub struct Report {
     pub capabilities: Capabilities,
     /// Whether `TERM` is missing or `dumb`, so that nothing may be asked.
     pub(crate) dumb: bool,
+    /// Who was looking, before the terminal added its own answers.
+    pub(crate) found: Found,
+}
+
+/// What [`Detector::detect_again`](crate::Detector::detect_again) compares.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Found {
+    pub(crate) inside: Vec<Multiplexer>,
+    pub(crate) screens: Fact<Vec<Screen>>,
+}
+
+impl Found {
+    /// Whether nobody came or left, whatever the order in the list.
+    pub(crate) fn is_like(&self, other: &Self) -> bool {
+        let same_screens = match (self.screens.value(), other.screens.value()) {
+            (Some(ours), Some(theirs)) => {
+                let count =
+                    |list: &[Screen], one| list.iter().filter(|other| *other == one).count();
+                ours.len() == theirs.len()
+                    && ours
+                        .iter()
+                        .all(|one| count(ours, one) == count(theirs, one))
+            }
+            _ => self.screens == other.screens,
+        };
+        same_screens && self.inside == other.inside
+    }
+
+    /// Whether an answer is missing only because it took too long.
+    pub(crate) fn is_late(&self) -> bool {
+        let late = |fact: &Fact<Locality>| matches!(fact.answer(), Answer::NotInTime { .. });
+        matches!(self.screens.answer(), Answer::NotInTime { .. })
+            || self
+                .screens
+                .value()
+                .is_some_and(|screens| screens.iter().any(|screen| late(&screen.locality)))
+    }
 }
 
 /// Where this program runs.
