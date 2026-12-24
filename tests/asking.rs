@@ -49,12 +49,18 @@ fn client_in_rex(system: FakeSystem, id: u32, block: &str) -> FakeSystem {
 
 /// Rex with one app on this machine, which is process 70.
 fn with_rex(system: FakeSystem) -> FakeSystem {
-    let clients = r#"{"clients": [
+    with_rex_clients(
+        system,
+        r#"{"clients": [
         {"principal": {"kind": "peer", "transport": "unix", "pid": 70},
          "info": {"kind": "app", "name": "Rex.app", "version": "1.0.2"}},
         {"principal": {"kind": "peer", "transport": "unix", "pid": 70}},
         {"principal": {"kind": "peer", "transport": "unix", "pid": 71}, "info": {"kind": "cli"}}
-    ]}"#;
+    ]}"#,
+    )
+}
+
+fn with_rex_clients(system: FakeSystem, clients: &str) -> FakeSystem {
     let block = r#"{"session_id": "s1", "block": {"host_id": "h1"}}"#;
     let server = r#"{"host_id": "h1", "rex_version": "1.0.2"}"#;
     system
@@ -304,6 +310,88 @@ fn a_program_directly_in_rex_is_shown_by_its_app() {
     };
     assert_eq!(terminal.kind.value(), Some(&TerminalKind::Rex));
     assert_eq!(report.locality.value(), Some(&Overall::Local));
+}
+
+/// This program in a block of a Rex server on this Mac.
+fn in_rex(clients: &[&str]) -> FakeSystem {
+    let system = FakeSystem::mac()
+        .parents(&["fish", "rex"])
+        .variable("REX_SERVER", "unix:///run/rex.sock")
+        .variable("REX_BLOCK", "b1");
+    let clients = format!(r#"{{"clients": [{}]}}"#, clients.join(","));
+    with_rex_clients(system, &clients)
+}
+
+/// What Rex told about its app on the same Mac: two connections of one process.
+const APP_ON_THIS_MAC: &str = r#"
+    {"client_id": "c1", "connection_state": "connected", "session_ids": ["s1", "s2"],
+     "info": {"kind": "app", "platform": "macos", "name": "Rex", "version": "1.0.2",
+              "label": "atlas"},
+     "principal": {"kind": "peer", "transport": "unix", "display": "uid 501",
+                   "uid": 501, "gid": 20, "pid": 70}},
+    {"client_id": "c2", "connection_state": "connected",
+     "principal": {"kind": "peer", "transport": "unix", "display": "uid 501",
+                   "uid": 501, "gid": 20, "pid": 70}}"#;
+
+/// And about its app on another device.
+const APP_ON_A_TABLET: &str = r#"
+    {"client_id": "c3", "connection_state": "connected", "session_ids": ["s1", "s2"],
+     "info": {"kind": "app", "platform": "ios", "name": "Rex",
+              "version": "1.0.4-preview.2506", "label": "tablet"},
+     "principal": {"kind": "tailscale", "transport": "tailscale",
+                   "display": "someone@example.com", "remote_addr": "192.0.2.7:40000",
+                   "user_id": "user-1", "login_name": "someone@example.com",
+                   "node": "my-tablet", "path": ["tailscale"]}}"#;
+
+/// A `rex` command that is running.
+const REX_COMMAND: &str = r#"
+    {"client_id": "c4", "connection_state": "connected",
+     "info": {"kind": "cli", "platform": "macos", "name": "rex", "version": "1.0.1"},
+     "principal": {"kind": "peer", "transport": "unix", "display": "uid 501",
+                   "uid": 501, "gid": 20, "pid": 71}}"#;
+
+#[test]
+fn rex_on_this_mac_and_on_a_tablet_is_mixed() {
+    let report = detect(in_rex(&[APP_ON_THIS_MAC, APP_ON_A_TABLET, REX_COMMAND]));
+    let [here, there] = screens(&report) else {
+        panic!("two screens");
+    };
+    assert_eq!(path(here), ["Rex app"]);
+    assert_eq!(here.locality.value(), Some(&Locality::Local));
+    assert_eq!(here.locality.certainty(), Some(Certainty::Certain));
+    assert_eq!(path(there), ["Tailscale", "Rex app"]);
+    assert_eq!(there.locality.value(), Some(&Locality::Remote));
+    // Rex would also list an app on this Mac that came over the network.
+    assert_eq!(there.locality.certainty(), Some(Certainty::Likely));
+    assert_eq!(report.locality.value(), Some(&Overall::Mixed));
+
+    let hidden = json::report(&report, Privacy::Hide).to_string();
+    for private in ["192.0.2.7", "my-tablet"] {
+        assert!(!hidden.contains(private), "{private}");
+    }
+    // The account isn't needed, so it isn't even kept.
+    let shown = json::report(&report, Privacy::Show).to_string();
+    assert!(shown.contains("my-tablet") && !shown.contains("someone@example.com"));
+}
+
+#[test]
+fn a_tablet_that_comes_or_leaves_is_news_and_a_command_is_not() {
+    let with = |clients: &[&str]| Detector::with_system(in_rex(clients));
+    let alone = with(&[APP_ON_THIS_MAC]).detect();
+    let commanded = [APP_ON_THIS_MAC, REX_COMMAND];
+    assert_eq!(with(&commanded).detect_again(&alone), None);
+
+    let both = with(&[APP_ON_THIS_MAC, APP_ON_A_TABLET])
+        .detect_again(&alone)
+        .expect("somebody came");
+    assert_eq!(both.locality.value(), Some(&Overall::Mixed));
+    let turned = [APP_ON_A_TABLET, APP_ON_THIS_MAC];
+    assert_eq!(with(&turned).detect_again(&both), None);
+
+    let left = with(&[APP_ON_A_TABLET])
+        .detect_again(&both)
+        .expect("somebody left");
+    assert_eq!(left.locality.value(), Some(&Overall::Remote));
 }
 
 /// A login from an ssh client on the same machine, whose parents are given.

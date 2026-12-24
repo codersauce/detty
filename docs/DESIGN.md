@@ -189,6 +189,8 @@ A container on a laptop doesn't share files, although the screen is on the same
 desk. A network mount can share files across machines. VNC, RDP and browser
 terminals can still show a "local" terminal somewhere else; detty says so in its
 documentation instead of pretending to know.
+A terminal that runs inside the same container does share them, but that is rare, and
+a wrong "no" costs less than a wrong "yes".
 
 ### Hops
 
@@ -252,9 +254,13 @@ pixels, its own default, through the kernel as if it had been measured.
 - One write with all questions, and DA1 last. Terminals answer in order, so the
   reply to DA1 ends the wait. It only takes the whole limit if the terminal is
   silent. Research names one possible exception, Alacritty: a reply that comes after
-  DA1 would be missed and look like typed text. To be checked live.
+  DA1 would be missed and look like typed text. Alacritty 0.15 answered in order when
+  we tried it.
 - **Four reactions:** confirmed, refused (both certain), silent although it answered
-  later questions ("no", likely), and outstanding ("not in time").
+  later questions ("no", likely), and outstanding ("not in time"). Silence about
+  synchronized output is "unknown": newer versions of
+  [Konsole](https://github.com/KDE/konsole/blob/master/src/Vt102Emulation.cpp) can do
+  it, and don't answer.
 - **The engine has no input, output or clock** (`Probe`). `ask_terminal` is a small
   loop around it, and the way for programs like `red`.
 - **Only exact replies to our questions are taken out.** Everything else passes
@@ -327,7 +333,8 @@ itself sets the clipboard. With `on` it accepts them and passes them on. detty r
 the option in the same call as the clients, so the default is a certain "no".
 
 tmux sends links only to terminals that it knows to have them, and tells that list
-for each client (`client_termfeatures`). With another multiplexer around tmux, both
+for each client (`client_termfeatures`). That can be less than the terminal can do:
+tmux 3.7c sends no links to Ghostty, which shows them. With another multiplexer around tmux, both
 are unknown, because that one decides too.
 
 ## Detecting again
@@ -485,12 +492,16 @@ docker run --rm -v "$PWD":/src:ro -v "$TARGET":/target -w /src \
 docker build -t detty-ssh-test scripts/live_ssh   # a real sshd, only in a container
 docker run --rm --init -v "$TARGET/debug/detty":/detty:ro \
     -v "$PWD/scripts/live_ssh.sh":/live.sh:ro detty-ssh-test bash /live.sh
+docker build -t detty-terminals scripts/live_terminals   # eight real terminals, too
+docker run --rm --init --cpus 4 --shm-size 256m -v "$TARGET/debug/detty":/detty:ro \
+    -v "$PWD/scripts/live_terminals.sh":/live.sh:ro detty-terminals bash /live.sh
 ```
 
-`$TARGET` is any folder for the Linux build.
+`$TARGET` is any folder for the Linux build. The terminals aren't part of CI, because
+their image is large.
 
 Invented machines accept what we imagine. The live runs found what we didn't: made-up
 cell sizes, renamed client processes, missing variables, and an option of `rex` in
 the wrong place. So each step gets a live run before it is merged, and what it finds
-becomes a test. Not tried live yet: ssh from another computer, a Rex client over
-the network, a block on another machine's Rex server, WSL.
+becomes a test. Not tried live yet: ssh from another computer, a block on another
+machine's Rex server, WSL.
