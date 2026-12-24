@@ -45,7 +45,7 @@ Reviewed on 2026-12-24.
 
 **Names and terminal knowledge**
 - OSC 7 tells the terminal your host. [fish](https://github.com/fish-shell/fish-shell/blob/master/share/functions/__fish_config_interactive.fish#L172) and WezTerm's integration emit it; [Ghostty](https://github.com/ghostty-org/ghostty/blob/main/src/os/hostname.zig) compares it with its own hostname. I found no standard way to read it back.
-- **iTerm2 is the only terminal I found that can answer directly.** Its OSC 7 carries a [hashed boot-session ID](https://github.com/gnachman/iTerm2-shell-integration/blob/main/shell_integration/bash#L842), and [`ReportVariable`](https://iterm2.com/documentation-escape-codes.html) can return [`isLocalhost`](https://iterm2.com/documentation-variables.html). That needs [user permission](https://github.com/gnachman/iTerm2/blob/master/sources/Nagging/iTermNaggingController.m#L91) (file path†).
+- **iTerm2 is the only terminal I found that can answer directly.** Its OSC 7 carries a [hashed boot-session ID](https://github.com/gnachman/iTerm2-shell-integration/blob/main/shell_integration/bash#L842), and [`ReportVariable`](https://iterm2.com/documentation-escape-codes.html) can return [`isLocalhost`](https://iterm2.com/documentation-variables.html). That needs [user permission](https://github.com/gnachman/iTerm2/blob/master/sources/PTYSession/iTermNaggingController.m) (file path†).
 - kitty compares [hashed machine IDs](https://github.com/kovidgoyal/kitty/blob/master/docs/dnd-protocol.rst), but tells the program only during a drop. Cloned VMs can share IDs.
 - [OSC 3008](https://github.com/uapi-group/specifications/blob/main/specs/osc_context.md) carries hostname, machine ID and boot ID, but is write-only. It defines `remote`; systemd's [emitter](https://github.com/systemd/systemd/blob/main/src/shared/osc-context.c) never sends that type.
 - [Ghostty's `ssh-env`](https://github.com/ghostty-org/ghostty/blob/main/src/cli/ssh.zig#L379) forwards `TERM_PROGRAM`. `LC_TERMINAL` may cross SSH too. Both name the terminal, not its location.
@@ -64,7 +64,7 @@ Reviewed on 2026-12-24.
 | [oh-my-posh](https://github.com/JanDeDobbeleer/oh-my-posh/blob/main/src/segments/session.go#L23) | Same, IPv4 only |
 | kitty integration | `KITTY_PID` means local, then `SSH_TTY`, then `who` |
 | [fastfetch](https://github.com/fastfetch-cli/fastfetch/blob/dev/src/detection/terminalshell/terminalshell_linux.c#L325) | Parent walk to `sshd` or `sshd-*` |
-| [starship](https://github.com/starship/starship/blob/master/src/context.rs#L525), [yazi](https://github.com/sxyazi/yazi/blob/main/yazi-shared/src/env.rs#L24) | Any `SSH_*`; yazi also probes shared memory |
+| [starship](https://github.com/starship/starship/blob/main/src/context/mod.rs#L526), [yazi](https://github.com/sxyazi/yazi/blob/main/yazi-shared/src/env.rs#L24) | Any `SSH_*`; yazi also probes shared memory |
 | [fish](https://github.com/fish-shell/fish-shell/blob/master/share/functions/prompt_login.fish#L24) | `SSH_TTY` only |
 | [neovim](https://github.com/neovim/neovim/blob/master/runtime/plugin/osc52.lua) | 0.10 required `SSH_TTY`; now asks the terminal about OSC 52 |
 
