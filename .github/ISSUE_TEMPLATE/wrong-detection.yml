@@ -1,0 +1,32 @@
+name: Wrong detection
+description: detty says something about your terminal or connection that isn't true
+labels: [bug]
+body:
+  - type: textarea
+    id: wrong
+    attributes:
+      label: What is wrong?
+      description: What detty says, and what is true.
+      placeholder: It says the screen is remote, but the terminal runs on this computer.
+    validations:
+      required: true
+  - type: textarea
+    id: chain
+    attributes:
+      label: How do you get from your screen to detty?
+      description: Every step, with versions if you know them.
+      placeholder: Windows Terminal 1.23 → WSL2 (Ubuntu 26.04) → tmux 3.6 → detty
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Output of `detty --json`
+      description: >
+        Host names, device names and addresses are replaced by `<hidden>`. It still tells
+        your system, the names and versions of your terminal and multiplexer, how you are
+        connected, and the size of the window. Please read it before you send it, and
+        leave out `--show-private`.
+      render: json
+    validations:
+      required: true

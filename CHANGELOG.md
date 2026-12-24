@@ -24,4 +24,8 @@ The first version, for macOS and Linux.
   not asked are different answers.
 - Host names and addresses are hidden unless they are asked for.
 - `system::FakeSystem` describes a machine for tests.
-- The `detty` command, with `--json`.
+- The `detty` command, with `--json` for programs and for bug reports.
+
+### Not in this version
+
+- Windows. detty doesn't compile there yet.

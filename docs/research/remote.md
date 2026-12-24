@@ -1,6 +1,6 @@
 # Is the person's screen local or remote?
 
-Reviewed on 2026-12-24.
+Reviewed on 2026-12-24, before detty was written. [The design](../DESIGN.md) says what came of it.
 
 **Bottom line:** no single signal answers this. Walk up the process tree from the multiplexer's *client*, treat environment variables as hints, and offer an opt-in shared-memory probe. Return "unknown" often. Sources were read at branch heads, so line numbers may drift. † = inferred or unconfirmed.
 
@@ -39,7 +39,7 @@ Reviewed on 2026-12-24.
 - **mosh:** the server detaches, so no sshd ancestor remains. It [unsets only `STY`](https://github.com/mobile-shell/mosh/blob/master/src/frontend/mosh-server.cc#L586), so the original `SSH_*` values survive†.
 - **sshx:** sets [`TERM_PROGRAM=sshx`](https://github.com/ekzhang/sshx/blob/main/crates/sshx/src/terminal/unix.rs#L101).
 - **VS Code:** its remote server sets [`VSCODE_IPC_HOOK_CLI`](https://github.com/microsoft/vscode/blob/main/src/vs/server/node/remoteTerminalChannel.ts#L268). Codespaces sets [`CODESPACES` and `CODESPACE_NAME`](https://docs.github.com/en/codespaces/developing-in-a-codespace/default-environment-variables-for-your-codespace).
-- **Containers, WSL, chroot:** copy [systemd's `virt.c`](https://github.com/systemd/systemd/blob/main/src/basic/virt.c#L618). WSL is a separate kernel on the same physical computer.
+- **Containers, WSL, chroot:** follow [systemd's `virt.c`](https://github.com/systemd/systemd/blob/main/src/basic/virt.c#L618). WSL is a separate kernel on the same physical computer.
 - **Lima:** [uses ssh](https://github.com/lima-vm/lima/blob/master/cmd/limactl/shell.go#L47), so a local VM looks remote.
 - **Not confirmed:** Gitpod, JetBrains Gateway, Cursor, kubectl exec, distrobox, OrbStack, Multipass, tmate, serial consoles, ET's environment.
 
