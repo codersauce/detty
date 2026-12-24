@@ -8,7 +8,7 @@ use crate::{
         Claims, Fact, Source,
     },
     layers, locality, loopback,
-    multiplexers::{Asker, Attached, Open, Session, rex, tmux},
+    multiplexers::{Asker, Attached, Open, Passes, Session, rex, tmux},
     programs::{Recognised, Role},
     report::{
         Connection, Container, Host, Layer, Locality, Multiplexer, MultiplexerKind, Overall,
@@ -27,6 +27,8 @@ pub(crate) struct Surroundings {
     pub(crate) inside: Option<Multiplexer>,
     /// The screens from there on.
     pub(crate) screens: Fact<Vec<Screen>>,
+    /// What the multiplexer passes on, if there is one.
+    pub(crate) passes: Option<Passes>,
 }
 
 /// Looks around, one multiplexer at a time.
@@ -117,6 +119,7 @@ impl<'a, S: System> Explorer<'a, S> {
         }
         Surroundings {
             inside: None,
+            passes: None,
             screens: claims.decide("nothing shows this program"),
         }
     }
@@ -144,6 +147,7 @@ impl<'a, S: System> Explorer<'a, S> {
         }
         Surroundings {
             inside: None,
+            passes: None,
             screens: Fact::known(screens, Likely, Source::ProcessTree, found),
         }
     }
@@ -176,6 +180,10 @@ impl<'a, S: System> Explorer<'a, S> {
             Some(kind) => self.ask(viewpoint, *kind, ancestor),
         };
         let inside = Some(layers::multiplexer(viewpoint, kind.clone(), &session));
+        let passes = match &session {
+            Ok(session) => session.passes.clone(),
+            Err(why) => Passes::open(why),
+        };
         let screens = match session {
             Ok(session) => {
                 screens.claim(
@@ -190,7 +198,11 @@ impl<'a, S: System> Explorer<'a, S> {
             Err(Open::NotInTime(why)) => screens.not_in_time(why),
             Err(Open::NotAsked(why)) => screens.not_asked(why),
         };
-        Surroundings { inside, screens }
+        Surroundings {
+            inside,
+            screens,
+            passes: Some(passes),
+        }
     }
 
     fn ask(
@@ -244,7 +256,9 @@ impl<'a, S: System> Explorer<'a, S> {
 
 /// Puts the multiplexer around a client in front of the paths of its screens.
 fn continue_path(around: Surroundings) -> Vec<Screen> {
-    let Surroundings { inside, screens } = around;
+    let Surroundings {
+        inside, screens, ..
+    } = around;
     let first = inside.map(Layer::Multiplexer);
     match screens.value() {
         Some(list) => list

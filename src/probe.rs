@@ -10,14 +10,13 @@ use scanner::{FEATURE_ID, IMAGE_ID, Reply, Scanner, TRUE_COLOR_NAMES};
 
 use crate::{
     fact::{
+        Answer,
         Certainty::{Certain, Hint, Likely},
         Claims, Fact, Source,
     },
     identity::{self, Name},
     quirks,
-    report::{
-        CellSize, Colors, Layer, Multiplexer, MultiplexerKind, Report, Support, TerminalKind,
-    },
+    report::{CellSize, Colors, Layer, MultiplexerKind, Report, Support, TerminalKind},
 };
 
 /// Something the terminal can be asked.
@@ -265,7 +264,8 @@ impl Probe {
         if let Some(identity) = name {
             add_name(report, identity.name, identity.version);
         }
-        let nearest = nearest_name(report);
+        quirks::add_to(report);
+        let nearest = report.nearest();
         let name = nearest.as_ref().map(|(name, _)| *name);
         let multiplexer = match name {
             Some(Name::Multiplexer(kind)) => Some(kind),
@@ -278,23 +278,17 @@ impl Probe {
             Some(why) => Fact::not_asked(why),
             None => placeholders(asked, nearest.as_ref()),
         });
-        can.iterm2_images
-            .weigh(match name.and_then(quirks::iterm2_images) {
-                Some(support) => Fact::known(
-                    support,
-                    Likely,
-                    Source::KnownTerminals,
-                    "this kind of terminal is known for it",
-                ),
-                None => match self.skipped {
-                    Some(why) => Fact::not_asked(why),
-                    None => {
-                        Claims::new().decide("it can't be asked, and nothing is known about it")
-                    }
-                },
-            });
         can.synchronized_output
             .weigh(support(Question::SynchronizedOutput));
+        let clipboard = match self.skipped {
+            Some(why) => Fact::not_asked(why),
+            None => self.clipboard(multiplexer),
+        };
+        // tmux may already have given a better reason for not knowing.
+        if clipboard.value().is_some() || matches!(can.clipboard.answer(), Answer::NotAsked { .. })
+        {
+            can.clipboard.weigh(clipboard);
+        }
         can.sixel.weigh(match self.skipped {
             Some(why) => Fact::not_asked(why),
             None => self.sixel(multiplexer),
@@ -314,6 +308,26 @@ impl Probe {
                 can.cell.weigh(cell(size, name));
                 break;
             }
+        }
+    }
+
+    /// Few terminals list this, so its absence says nothing.
+    fn clipboard(&self, multiplexer: Option<MultiplexerKind>) -> Fact<Support> {
+        let lists_it =
+            |reply: &Reply| matches!(reply, Reply::Attributes(list) if list.contains(&52));
+        if !self.is_complete() {
+            support(Reaction::Outstanding)
+        } else if !self.replies.iter().any(lists_it) {
+            Claims::new().decide("its features (DA1) don't tell")
+        } else {
+            // A multiplexer accepts it, but the terminal may not.
+            let certainty = if multiplexer.is_some() { Hint } else { Certain };
+            Fact::known(
+                Support::Yes,
+                certainty,
+                Source::Terminal,
+                "its features (DA1) include setting the clipboard",
+            )
         }
     }
 
@@ -342,28 +356,6 @@ impl Probe {
             ),
         }
     }
-}
-
-/// Who gets the questions, also at the other end of an ssh login, and its version.
-fn nearest_name(report: &Report) -> Option<(Name, Option<String>)> {
-    let of_multiplexer = |found: &Multiplexer| {
-        let kind = Name::Multiplexer(*found.kind.value()?);
-        Some((kind, found.version.value().cloned()))
-    };
-    if let Some(nearest) = report.inside.first() {
-        return of_multiplexer(nearest);
-    }
-    report.screens.value()?.iter().find_map(|screen| {
-        let mut path = screen.path.iter();
-        match path.find(|layer| !matches!(layer, Layer::Connection(_)))? {
-            Layer::Multiplexer(multiplexer) => of_multiplexer(multiplexer),
-            Layer::Terminal(terminal) => {
-                let kind = Name::Terminal(*terminal.kind.value()?);
-                Some((kind, terminal.version.value().cloned()))
-            }
-            Layer::Connection(_) => None,
-        }
-    })
 }
 
 /// Few terminals know the question, so the table of known ones has to help.

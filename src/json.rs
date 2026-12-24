@@ -118,6 +118,7 @@ fn capabilities(capabilities: &Capabilities) -> Value {
         "iterm2_images": support(&capabilities.iterm2_images),
         "sixel": support(&capabilities.sixel),
         "kitty_keyboard": support(&capabilities.kitty_keyboard),
+        "clipboard": support(&capabilities.clipboard),
         "hyperlinks": support(&capabilities.hyperlinks),
         "synchronized_output": support(&capabilities.synchronized_output),
     })

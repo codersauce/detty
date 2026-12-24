@@ -7,7 +7,7 @@ use std::net::{IpAddr, SocketAddr};
 
 use serde_json::Value;
 
-use super::{Asker, Attached, Open, Session, programs};
+use super::{Asker, Attached, Open, Passes, Session, programs};
 use crate::{
     environment::plain_text, private::Private, report::MultiplexerKind::Rex, system::System,
     viewpoint::Viewpoint,
@@ -100,6 +100,7 @@ fn read(block: &Value, clients: &Value, server: &Value) -> Result<Session, Open>
         .collect();
     Ok(Session {
         passthrough: None,
+        passes: Passes::unknown("Rex doesn't tell"),
         version: text(server, "/rex_version").and_then(plain_text),
         clients: apps,
     })

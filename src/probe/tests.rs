@@ -209,3 +209,25 @@ fn iterm2_can_tell_points_and_draws_its_own_images() {
     assert_eq!(can.cell.certainty(), Some(Hint));
     assert_eq!(can.iterm2_images.value(), Some(&Support::Yes));
 }
+
+#[test]
+fn a_terminal_can_list_the_clipboard_among_its_features() {
+    let clipboard = |last: &[u8]| {
+        let (report, _) = ask(&[last]);
+        let fact = report.capabilities.clipboard;
+        (fact.value().copied(), fact.certainty())
+    };
+    let yes = (Some(Support::Yes), Some(Certain));
+    assert_eq!(clipboard(b"\x1b[?62;22;52c"), yes);
+    // Its absence says nothing: many terminals can and don't tell.
+    assert_eq!(clipboard(DONE), (None, None));
+}
+
+#[test]
+fn links_are_known_as_soon_as_the_terminal_has_a_name() {
+    let (report, _) = ask(&[b"\x1bP>|foot(1.25.0)\x1b\\", DONE]);
+    let links = &report.capabilities.hyperlinks;
+    assert_eq!(links.value(), Some(&Support::Yes));
+    let (report, _) = ask(&[DONE]);
+    assert_eq!(report.capabilities.hyperlinks.value(), None);
+}

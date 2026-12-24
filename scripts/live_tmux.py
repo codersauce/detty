@@ -21,8 +21,12 @@ OUTER = f"detty-live-{os.getpid()}-outer"
 INNER = f"detty-live-{os.getpid()}-inner"
 ENVIRONMENT = {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE")}
 
+# With "on", it only depends on the terminal, unless this runs in a multiplexer.
+CLIPBOARD_BEYOND = None if "REX_BLOCK" in os.environ or "TMUX" in os.environ else True
+
 CAPABILITIES = ["kitty_graphics", "kitty_placeholders", "kitty_through_tmux",
-                "kitty_keyboard", "cell", "sixel", "synchronized_output"]
+                "kitty_keyboard", "cell", "sixel", "synchronized_output",
+                "clipboard", "hyperlinks"]
 
 
 def tmux(server, *arguments):
@@ -66,7 +70,7 @@ def say(fact):
     return f"{fact['answer']}: {fact['why']}"
 
 
-def check(server, label, expected_screens):
+def check(server, label, expected_screens, clipboard):
     report = run_detty(server, label)
     tmux_layer = report["inside"][0]
     print(f"[{label}] {say(tmux_layer['kind'])}, version {say(tmux_layer['version'])}")
@@ -80,22 +84,28 @@ def check(server, label, expected_screens):
         print(f"   screen: {', '.join(path)} | {say(screen['locality'])}")
     if screens is None or len(screens) != expected_screens:
         sys.exit(f"[{label}] WRONG: expected {expected_screens} screens")
+    if report["capabilities"]["clipboard"].get("value") != clipboard:
+        sys.exit(f"[{label}] WRONG: expected {clipboard} for the clipboard")
 
 
 def main():
     tmux(OUTER, "new-session", "-d", "-s", "main", "sh")
-    check(OUTER, "detached", 0)
+    # By default, tmux ignores the clipboard sequence of programs.
+    check(OUTER, "detached", 0, clipboard=False)
     attach(OUTER)
-    check(OUTER, "one client", 1)
+    check(OUTER, "one client", 1, clipboard=False)
     attach(OUTER)
     # Only on this private server.
     tmux(OUTER, "set", "-g", "allow-passthrough", "on")
-    check(OUTER, "two clients", 2)
+    tmux(OUTER, "set", "-s", "set-clipboard", "on")
+    check(OUTER, "two clients", 2, clipboard=CLIPBOARD_BEYOND)
 
     tmux(INNER, "new-session", "-d", "-s", "main", "sh")
     tmux(OUTER, "send-keys", "-t", "main", f"TMUX= tmux -L {INNER} attach -t main", "Enter")
     time.sleep(1)
-    check(INNER, "nested", 2)
+    # The inner tmux passes it on, but the outer one has a say too.
+    tmux(INNER, "set", "-s", "set-clipboard", "on")
+    check(INNER, "nested", 2, clipboard=None)
 
 
 try:

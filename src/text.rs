@@ -62,6 +62,7 @@ pub(crate) fn report(report: &Report, privacy: Privacy) -> String {
         ("iTerm2 images", &can.iterm2_images),
         ("Sixel images", &can.sixel),
         ("Kitty keyboard", &can.kitty_keyboard),
+        ("clipboard", &can.clipboard),
         ("links", &can.hyperlinks),
         ("synchronized output", &can.synchronized_output),
     ] {
