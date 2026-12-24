@@ -7,7 +7,7 @@ answer comes with its evidence and with how certain it is.
 The background is in [`research/`](research/): [terminals](research/terminals.md),
 [local or remote](research/remote.md) and [Rex](research/rex.md).
 
-Status on 2026-12-24: steps 1 to 3 of the [order of work](#order-of-work) are
+Status on 2026-12-24: steps 1 to 4 of the [order of work](#order-of-work) are
 built. The rest is the plan.
 
 ## Three rules
@@ -109,7 +109,7 @@ the evidence, marked as against.
 | 6 | Table of known quirks, per terminal and version | Likely | no |
 
 Layer 4 starts a process (`tmux` or `rex`), so it can be turned off and has its
-own short time limit. The quirks table corrects a reply that is known to
+own short time limit. The table of known terminals corrects a reply that is known to
 mislead: for example, WezTerm accepts the Kitty image query, but has no Unicode
 placeholders.
 
@@ -276,12 +276,42 @@ pixels, its own default, through the kernel as if it had been measured.
   discards what the user typed, and put back afterwards. Already raw stays raw.
   Ctrl+C still works, but a program that dies from it meanwhile can't put them back.
 - `select`, not `poll`: macOS doesn't support `poll` on `/dev/tty`.
-- **Through tmux** (not built yet) a second round can ask the outer terminal, only if the user has
-  already set `allow-passthrough`. We never turn it on.
 - **Shared memory** (Kitty `t=s`, not built yet) proves that the terminal shares this machine's
   memory. It will be off unless asked for, because it creates an object on the system.
 
-Colors of the theme, modes 2031 and links aren't asked yet.
+Colors of the theme, mode 2031 and links aren't asked yet.
+
+### Known terminals
+
+Some things can't be asked, and some answers mislead. Then a small table helps
+(`src/quirks.rs`), never with more than "likely". The terminal's own answer counts
+more, and a terminal that isn't in the table is unknown.
+
+| What | Entries | Source, read on 2026-12-24 |
+|---|---|---|
+| Unicode placeholders: yes | kitty from 0.28, Ghostty | [kitty](https://sw.kovidgoyal.net/kitty/graphics-protocol/), [Ghostty](https://github.com/ghostty-org/ghostty/blob/main/src/terminal/kitty/graphics_unicode.zig) |
+| Unicode placeholders: no, although Kitty images are accepted | WezTerm, Konsole, contour, iTerm2, Zellij | [ratatui-image](https://github.com/ratatui/ratatui-image/blob/master/src/picker.rs) |
+| iTerm2 images: yes | iTerm2, WezTerm, mintty | [iTerm2](https://iterm2.com/documentation-images.html), [WezTerm](https://wezterm.org/imgcat.html), [mintty](https://github.com/mintty/mintty/wiki/CtrlSeqs) |
+| The cell size can be in points | iTerm2 | [ratatui-image](https://github.com/ratatui/ratatui-image/blob/master/src/picker.rs) |
+
+VS Code draws images only after the user turns it on, so it isn't in the table.
+
+**Placeholders can be asked for since kitty 0.50** (November 2026), with a feature
+query (`a=q,e=T,U=1`). Older terminals answer it like a normal query or not at all,
+and then the table decides.
+
+### Images through tmux
+
+tmux answers the image questions for itself, so `kitty_graphics` is about sequences
+that aren't wrapped. A program can wrap Kitty and iTerm2 images for the terminal
+around tmux: `ESC P tmux;`, the sequence with every `ESC` doubled, then `ESC \`.
+Sixel isn't wrapped, since tmux handles it. This only works with `allow-passthrough`,
+which tmux tells for the pane, together with its clients. We never turn it on.
+`kitty_through_tmux` is yes if it is on and every attached terminal has
+placeholders, because all of them get the same bytes.
+
+The terminal around tmux isn't asked: with several clients all of them would answer,
+and tmux keeps the reply to DA1, so nothing would mark the end.
 
 ## Detecting again
 
@@ -416,7 +446,7 @@ Each step is one pull request, and usable by itself.
    overrides, `FakeSystem`, the `detty` command with `--json`.
 2. **Asking multiplexers** (built): tmux and Rex, inside each other too.
 3. **The probe engine** and `ask_terminal` (built).
-4. **Quirks** and combining all layers into `capabilities`.
+4. **Known terminals** and images through tmux (built).
 5. **Trying it in `red`**, in its own repository, by the session that works on it.
 6. **Detecting again.** `red` allows one client at a time and asks once per attach,
    so it can wait.

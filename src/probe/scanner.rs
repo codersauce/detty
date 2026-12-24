@@ -15,6 +15,8 @@ const PASTE_END: &[u8] = b"\x1b[201~";
 
 /// The number of our image query, so that replies to other programs don't count.
 pub(super) const IMAGE_ID: &str = "4207";
+/// The number of the question about image features.
+pub(super) const FEATURE_ID: &str = "4208";
 
 /// `RGB` and `Tc` in hexadecimal, the names of the capability for 24-bit color.
 pub(super) const TRUE_COLOR_NAMES: [&str; 2] = ["524742", "5463"];
@@ -26,6 +28,9 @@ pub(super) enum Reply {
     Name(Option<String>),
     /// Whether the Kitty image query was accepted.
     KittyGraphics(bool),
+    /// Whether Unicode placeholders are supported, or nothing if the terminal
+    /// doesn't know the question.
+    KittyPlaceholders(Option<bool>),
     /// The Kitty keyboard protocol is there.
     KittyKeyboard,
     /// Height and width of a cell in pixels.
@@ -194,13 +199,16 @@ fn true_color(names: &str, known: bool) -> Option<Reply> {
     (names.bytes().all(is_hex) && (is_ours || !known)).then_some(Reply::TrueColor(known))
 }
 
-/// `i=ID;OK`, or an error in place of `OK`.
+/// `i=ID;OK`, or an error in place of `OK`. The reply about features repeats those
+/// that are supported: `i=ID,e=T,U=1;OK`.
 fn images(content: &str) -> Option<Reply> {
     let (keys, message) = content.split_once(';')?;
-    let is_ours = keys
-        .split(',')
-        .any(|key| key.strip_prefix("i=") == Some(IMAGE_ID));
-    is_ours.then(|| Reply::KittyGraphics(message == "OK"))
+    let has = |wanted: &str| keys.split(',').any(|key| key == wanted);
+    if has(&format!("i={IMAGE_ID}")) {
+        return Some(Reply::KittyGraphics(message == "OK"));
+    }
+    has(&format!("i={FEATURE_ID}"))
+        .then(|| Reply::KittyPlaceholders((message == "OK" && has("e=T")).then(|| has("U=1"))))
 }
 
 #[cfg(test)]
@@ -336,6 +344,22 @@ mod tests {
         }
         let other = b"\x1bP1+r544E=6B\x1b\\";
         assert_eq!(scan(&[other]), (vec![], other.to_vec()));
+    }
+
+    #[test]
+    fn the_reply_about_features_repeats_what_is_supported() {
+        for (reply, supported) in [
+            (&b"\x1b_Gi=4208,U=1,e=T;OK\x1b\\"[..], Some(true)),
+            (b"\x1b_Gi=4208,e=T;OK\x1b\\", Some(false)),
+            // Older terminals take it for an image without data.
+            (b"\x1b_Gi=4208;OK\x1b\\", None),
+            (b"\x1b_Gi=4208;ENODATA:nothing\x1b\\", None),
+        ] {
+            assert_eq!(
+                scan(&[reply]),
+                (vec![Reply::KittyPlaceholders(supported)], vec![])
+            );
+        }
     }
 
     #[test]

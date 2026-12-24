@@ -11,7 +11,10 @@ use crate::{
     },
     identity::{Identity, Name},
     locality,
-    multiplexers::rex::{App, Route},
+    multiplexers::{
+        Open, Session,
+        rex::{App, Route},
+    },
     private::Private,
     programs::{Recognised, Role},
     report::{
@@ -107,20 +110,33 @@ fn known_or<T: PartialEq>(value: Option<T>, observation: &str, otherwise: &str) 
     }
 }
 
-/// A multiplexer around `viewpoint`, with the version it told when it was asked.
+/// A multiplexer around `viewpoint`, with what it told when it was asked.
 pub(crate) fn multiplexer<S: System>(
     viewpoint: &Viewpoint<'_, S>,
     kind: Fact<MultiplexerKind>,
-    told: Option<String>,
+    session: &Result<Session, Open>,
 ) -> Multiplexer {
-    let version = match told {
+    let version = match session.as_ref().ok().and_then(|told| told.version.clone()) {
         Some(version) => Fact::known(version, Certain, Source::Multiplexer, "it was asked"),
         None => version_from_environment(
             kind.value()
                 .and_then(|kind| environment::multiplexer_version(viewpoint, *kind)),
         ),
     };
-    Multiplexer { kind, version }
+    let passthrough = match session {
+        Ok(session) => session
+            .passthrough
+            .clone()
+            .unwrap_or_else(|| Claims::new().decide("it doesn't tell")),
+        Err(Open::Unknown(why)) => Claims::new().decide(why),
+        Err(Open::NotInTime(why)) => Claims::new().not_in_time(why.clone()),
+        Err(Open::NotAsked(why)) => Fact::not_asked(why.clone()),
+    };
+    Multiplexer {
+        kind,
+        version,
+        passthrough,
+    }
 }
 
 pub(crate) fn connection<S: System>(
@@ -213,6 +229,7 @@ fn multiplexer_beyond<S: System>(
             || Claims::new().decide(NO_VERSION),
             |version| Fact::known(version, Certain, Source::Multiplexer, "it said so"),
         ),
+        passthrough: Fact::not_asked("it can't be asked from here"),
     })
 }
 

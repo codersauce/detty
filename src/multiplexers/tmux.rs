@@ -3,14 +3,15 @@
 use super::{Asker, Attached, Open, Session, programs};
 use crate::{
     environment::plain_text,
-    identity,
+    identity, quirks,
     report::MultiplexerKind::Tmux,
     system::System,
     viewpoint::{Client, Viewpoint},
 };
 
 /// `|` and not a tab: tmux replaces control characters in its output.
-const PANE_FORMAT: &str = "pane|#{pid}|#{pane_id}|#{pane_pid}|#{session_id}|#{version}";
+const PANE_FORMAT: &str =
+    "pane|#{pid}|#{pane_id}|#{pane_pid}|#{session_id}|#{version}|#{allow-passthrough}";
 /// The last field comes from the terminal and can contain anything.
 const CLIENT_FORMAT: &str =
     "client|#{client_pid}|#{session_id}|#{client_tty}|#{client_termname}|#{client_termtype}";
@@ -116,8 +117,17 @@ fn read(system: &impl System, output: &str, server: u32, pane: &Pane) -> Result<
     let mut by_process = Vec::new();
     let mut by_variable = Vec::new();
     for line in output.lines() {
-        let fields: Vec<&str> = line.splitn(6, '|').collect();
-        let ["pane", answered_by, id, process, session, tmux_version] = fields[..] else {
+        let fields: Vec<&str> = line.split('|').collect();
+        let [
+            "pane",
+            answered_by,
+            id,
+            process,
+            session,
+            tmux_version,
+            option,
+        ] = fields[..]
+        else {
             continue;
         };
         if answered_by.parse() != Ok(server) {
@@ -128,24 +138,25 @@ fn read(system: &impl System, output: &str, server: u32, pane: &Pane) -> Result<
             .parse()
             .is_ok_and(|process| pane.lineage.contains(&process))
         {
-            by_process.push(session);
+            by_process.push((session, option));
         }
         if Some(id) == pane.variable.as_deref() {
-            by_variable.push(session);
+            by_variable.push((session, option));
         }
     }
     if version.is_none() {
         // A running server has at least one pane, so this isn't an answer.
         return Err("tmux's answer can't be read".into());
     }
-    let sessions = if by_process.is_empty() {
+    let panes = if by_process.is_empty() {
         by_variable
     } else {
         by_process
     };
-    if sessions.is_empty() {
+    let Some((_, option)) = panes.first() else {
         return Err("tmux doesn't have the pane that this runs in".into());
-    }
+    };
+    let passthrough = quirks::passthrough(option);
 
     let mut clients = Vec::new();
     for line in output.lines() {
@@ -154,7 +165,7 @@ fn read(system: &impl System, output: &str, server: u32, pane: &Pane) -> Result<
             continue;
         };
         // Without a terminal, it is a script that controls tmux.
-        if tty.is_empty() || !sessions.contains(&session) {
+        if tty.is_empty() || !panes.iter().any(|(shown, _)| *shown == session) {
             continue;
         }
         if let Ok(process) = process.parse() {
@@ -167,7 +178,11 @@ fn read(system: &impl System, output: &str, server: u32, pane: &Pane) -> Result<
             )));
         }
     }
-    Ok(Session { version, clients })
+    Ok(Session {
+        version,
+        passthrough,
+        clients,
+    })
 }
 
 #[cfg(test)]
@@ -177,9 +192,9 @@ mod tests {
 
     const SERVER: u32 = 900;
     const OUTPUT: &str = "\
-pane|900|%0|10|$0|3.7c
-pane|900|%1|20|$1|3.7c
-pane|900|%1|20|$2|3.7c
+pane|900|%0|10|$0|3.7c|off
+pane|900|%1|20|$1|3.7c|on
+pane|900|%1|20|$2|3.7c|on
 client|501|$0|/dev/ttys001|xterm-256color|
 client|502|$1|/dev/ttys002|xterm-ghostty|ghostty 1.3.0
 client|503|$2|/dev/ttys003|xterm-256color|odd | name

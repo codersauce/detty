@@ -34,6 +34,7 @@ mod multiplexers;
 mod private;
 mod probe;
 mod programs;
+mod quirks;
 mod report;
 mod screens;
 pub mod system;

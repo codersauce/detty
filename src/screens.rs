@@ -175,11 +175,7 @@ impl<'a, S: System> Explorer<'a, S> {
             )),
             Some(kind) => self.ask(viewpoint, *kind, ancestor),
         };
-        let version = session
-            .as_ref()
-            .ok()
-            .and_then(|session| session.version.clone());
-        let inside = Some(layers::multiplexer(viewpoint, kind.clone(), version));
+        let inside = Some(layers::multiplexer(viewpoint, kind.clone(), &session));
         let screens = match session {
             Ok(session) => {
                 screens.claim(

@@ -5,53 +5,104 @@ Run it from the terminal or multiplexer that you want to see at the end of the p
 
     python3 scripts/live_tmux.py target/debug/detty
 """
-import json, os, pty, subprocess, sys, tempfile, threading, time
 
-B = os.path.abspath(sys.argv[1])
-T = tempfile.mkdtemp(prefix="detty-live-")
-tag=f"detty-live-{os.getpid()}"
-clean={k:v for k,v in os.environ.items() if k not in("TMUX","TMUX_PANE")}
-def tmux(name,*a,**k): return subprocess.run(["tmux","-L",name,"-f","/dev/null",*a],env=clean,capture_output=True,text=True,timeout=10,**k)
-def attach(cmd):
-    pid,fd=pty.fork()
-    if pid==0:
-        os.execvpe(cmd[0],cmd,{**clean,"TERM":"xterm-256color"})
+import json
+import os
+import pty
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+DETTY = os.path.abspath(sys.argv[1])
+RESULTS = tempfile.mkdtemp(prefix="detty-live-")
+OUTER = f"detty-live-{os.getpid()}-outer"
+INNER = f"detty-live-{os.getpid()}-inner"
+ENVIRONMENT = {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE")}
+
+CAPABILITIES = ["kitty_graphics", "kitty_placeholders", "kitty_through_tmux",
+                "kitty_keyboard", "cell", "sixel", "synchronized_output"]
+
+
+def tmux(server, *arguments):
+    command = ["tmux", "-L", server, "-f", "/dev/null", *arguments]
+    subprocess.run(command, env=ENVIRONMENT, capture_output=True, timeout=10)
+
+
+def attach(server):
+    """Attaches a client in a new pseudo-terminal, and throws away what it draws."""
+    process, terminal = pty.fork()
+    if process == 0:
+        environment = {**ENVIRONMENT, "TERM": "xterm-256color"}
+        os.execvpe("tmux", ["tmux", "-L", server, "attach", "-t", "main"], environment)
+
     def drain():
         try:
-            while os.read(fd,65536): pass
-        except OSError: pass
-    threading.Thread(target=drain,daemon=True).start()
-    return pid
-def ask(name,label):
-    out=f"{T}/{label}.json"
-    if os.path.exists(out): os.remove(out)
-    tmux(name,"send-keys","-t","main",f"{B} --json > {out}.part; mv {out}.part {out}","Enter")
-    for _ in range(100):
-        if os.path.exists(out): break
-        time.sleep(.1)
-    r=json.load(open(out)); s=r["screens"]
-    v=lambda f:f.get("value",f["answer"]+": "+f.get("why",""))
-    print(f"[{label}] inside",[v(m["kind"])+" "+v(m["version"]) for m in r["inside"]],"| overall",v(r["locality"]))
-    can = r["capabilities"]
-    print("   tmux says:", {k: v(can[k]) for k in ("kitty_graphics", "kitty_keyboard", "cell", "sixel", "synchronized_output")})
-    if "value" not in s: print("   screens",v(s)); return
-    print("   screens",len(s["value"]))
-    for x in s["value"]:
-        print("   -",[v(l.get("kind") or l["transport"]) for l in x["path"]],"|",v(x["locality"]),x["locality"].get("certainty"),"| files",v(x["shares_files"]))
-a,b=tag+"a",tag+"b"
+            while os.read(terminal, 65536):
+                pass
+        except OSError:
+            pass
+
+    threading.Thread(target=drain, daemon=True).start()
+    time.sleep(1)
+
+
+def run_detty(server, label):
+    """Runs detty in a pane and returns its report."""
+    result = f"{RESULTS}/{label.replace(' ', '-')}.json"
+    command = f"{DETTY} --json > {result}.part; mv {result}.part {result}"
+    tmux(server, "send-keys", "-t", "main", command, "Enter")
+    deadline = time.time() + 15
+    while not os.path.exists(result) and time.time() < deadline:
+        time.sleep(0.1)
+    with open(result) as file:
+        return json.load(file)
+
+
+def say(fact):
+    if "value" in fact:
+        return f"{fact['value']} ({fact['certainty']})"
+    return f"{fact['answer']}: {fact['why']}"
+
+
+def check(server, label, expected_screens):
+    report = run_detty(server, label)
+    tmux_layer = report["inside"][0]
+    print(f"[{label}] {say(tmux_layer['kind'])}, version {say(tmux_layer['version'])}")
+    print(f"   passthrough: {say(tmux_layer['passthrough'])}")
+    print(f"   all screens: {say(report['locality'])}")
+    for name in CAPABILITIES:
+        print(f"   {name}: {say(report['capabilities'][name])}")
+    screens = report["screens"].get("value")
+    for screen in screens or []:
+        path = [say(layer.get("kind") or layer["transport"]) for layer in screen["path"]]
+        print(f"   screen: {', '.join(path)} | {say(screen['locality'])}")
+    if screens is None or len(screens) != expected_screens:
+        sys.exit(f"[{label}] WRONG: expected {expected_screens} screens")
+
+
+def main():
+    tmux(OUTER, "new-session", "-d", "-s", "main", "sh")
+    check(OUTER, "detached", 0)
+    attach(OUTER)
+    check(OUTER, "one client", 1)
+    attach(OUTER)
+    # Only on this private server.
+    tmux(OUTER, "set", "-g", "allow-passthrough", "on")
+    check(OUTER, "two clients", 2)
+
+    tmux(INNER, "new-session", "-d", "-s", "main", "sh")
+    tmux(OUTER, "send-keys", "-t", "main", f"TMUX= tmux -L {INNER} attach -t main", "Enter")
+    time.sleep(1)
+    check(INNER, "nested", 2)
+
+
 try:
-    tmux(a,"new-session","-d","-s","main","sh")
-    ask(a,"detached")
-    attach(["tmux","-L",a,"attach","-t","main"]); time.sleep(1)
-    ask(a,"one-client")
-    attach(["tmux","-L",a,"attach","-t","main"]); time.sleep(1)
-    ask(a,"two-clients")
-    # an inner tmux, attached from a pane of the first one
-    tmux(b,"new-session","-d","-s","main","sh")
-    tmux(a,"send-keys","-t","main",f"TMUX= tmux -L {b} attach -t main","Enter"); time.sleep(1)
-    ask(b,"nested")
+    main()
 finally:
-    for n in(b,a):
-        tmux(n,"kill-server")
-        p=f"/tmp/tmux-{os.getuid()}/{n}"
-        if os.path.exists(p): os.remove(p)
+    for name in (INNER, OUTER):
+        tmux(name, "kill-server")
+        socket = f"/tmp/tmux-{os.getuid()}/{name}"
+        if os.path.exists(socket):
+            os.remove(socket)

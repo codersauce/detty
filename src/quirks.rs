@@ -1,0 +1,153 @@
+//! What is known about terminals that can't be asked, or whose answer misleads.
+//!
+//! Every entry rests on the terminal's own source or documentation, or on a program
+//! that works around it. They are listed in `docs/DESIGN.md`. A terminal that isn't
+//! here is unknown, not unsupported.
+
+use crate::{
+    fact::{
+        Certainty::{Certain, Likely},
+        Claims, Fact, Source,
+    },
+    identity::Name,
+    report::{Layer, Multiplexer, MultiplexerKind, Passthrough, Screen, Support, TerminalKind},
+};
+
+/// The first version of kitty with Unicode placeholders.
+const KITTY_WITH_PLACEHOLDERS: (u32, u32) = (0, 28);
+
+/// Whether Kitty images can be placed with Unicode characters.
+pub(crate) fn placeholders(name: Name, version: Option<&str>) -> Option<Support> {
+    match name {
+        Name::Terminal(TerminalKind::Kitty) => {
+            let is_older = version
+                .and_then(major_and_minor)
+                .is_some_and(|version| version < KITTY_WITH_PLACEHOLDERS);
+            Some(if is_older { Support::No } else { Support::Yes })
+        }
+        Name::Terminal(TerminalKind::Ghostty) => Some(Support::Yes),
+        // They accept Kitty images, but not this way to place them.
+        Name::Terminal(
+            TerminalKind::Contour
+            | TerminalKind::ITerm2
+            | TerminalKind::Konsole
+            | TerminalKind::WezTerm,
+        )
+        | Name::Multiplexer(MultiplexerKind::Zellij) => Some(Support::No),
+        _ => None,
+    }
+}
+
+/// Whether the terminal draws images with the iTerm2 protocol.
+pub(crate) fn iterm2_images(name: Name) -> Option<Support> {
+    matches!(
+        name,
+        Name::Terminal(TerminalKind::ITerm2 | TerminalKind::Mintty | TerminalKind::WezTerm)
+    )
+    .then_some(Support::Yes)
+}
+
+/// Whether the terminal can tell the size of a cell in points, which are larger than
+/// pixels on most screens.
+pub(crate) fn tells_points(name: Option<Name>) -> bool {
+    name == Some(Name::Terminal(TerminalKind::ITerm2))
+}
+
+fn major_and_minor(version: &str) -> Option<(u32, u32)> {
+    let mut numbers = version.split('.').map(str::parse);
+    Some((numbers.next()?.ok()?, numbers.next()?.ok()?))
+}
+
+/// Whether Kitty images with placeholders reach every screen when they are wrapped
+/// for tmux.
+pub(crate) fn kitty_through_tmux(
+    inside: Option<&Multiplexer>,
+    screens: &Fact<Vec<Screen>>,
+) -> Fact<Support> {
+    let Some(tmux) = inside.filter(|nearest| nearest.kind.value() == Some(&MultiplexerKind::Tmux))
+    else {
+        return Fact::not_asked("this is only for programs in tmux");
+    };
+    tmux.passthrough.and_then(|passthrough, certainty| {
+        if *passthrough == Passthrough::Off {
+            return Fact::known(
+                Support::No,
+                certainty,
+                Source::Multiplexer,
+                "allow-passthrough is off in this pane",
+            );
+        }
+        screens.and_then(|screens, _| {
+            if screens.is_empty() {
+                return Claims::new().decide("nobody is attached");
+            }
+            let answers: Vec<_> = screens.iter().map(of_screen).collect();
+            if answers.contains(&Some(Support::No)) {
+                known(Support::No, "tmux passes it on, but not every terminal can")
+            } else if answers.contains(&None) {
+                Claims::new().decide("it isn't known whether every terminal can")
+            } else {
+                known(Support::Yes, "tmux passes it on, and every terminal can")
+            }
+        })
+    })
+}
+
+/// The terminal of a screen, if nothing but a connection is in between.
+fn of_screen(screen: &Screen) -> Option<Support> {
+    let mut path = screen.path.iter();
+    match path.find(|layer| !matches!(layer, Layer::Connection(_)))? {
+        Layer::Terminal(terminal) => placeholders(
+            Name::Terminal(*terminal.kind.value()?),
+            terminal.version.value().map(String::as_str),
+        ),
+        _ => None,
+    }
+}
+
+fn known(support: Support, observation: &str) -> Fact<Support> {
+    Fact::known(support, Likely, Source::KnownTerminals, observation)
+}
+
+/// What tmux says about sequences for the terminal around it. `option` is the value
+/// of `allow-passthrough`, which is empty before tmux 3.3: those pass on everything.
+pub(crate) fn passthrough(option: &str) -> Option<Fact<Passthrough>> {
+    let (value, observation) = match option {
+        "off" => (Passthrough::Off, "allow-passthrough is off"),
+        "on" => (Passthrough::VisiblePanes, "allow-passthrough is on"),
+        "all" => (Passthrough::AllPanes, "allow-passthrough is all"),
+        "" => (
+            Passthrough::AllPanes,
+            "this version has no allow-passthrough, and passes everything on",
+        ),
+        _ => return None,
+    };
+    let certainty = if option.is_empty() { Likely } else { Certain };
+    Some(Fact::known(
+        value,
+        certainty,
+        Source::Multiplexer,
+        observation,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_versions_of_kitty_have_no_placeholders() {
+        let kitty = |version| placeholders(Name::Terminal(TerminalKind::Kitty), version);
+        assert_eq!(kitty(Some("0.27.1")), Some(Support::No));
+        assert_eq!(kitty(Some("0.28.0")), Some(Support::Yes));
+        assert_eq!(kitty(Some("1.0.0")), Some(Support::Yes));
+        assert_eq!(kitty(None), Some(Support::Yes));
+    }
+
+    #[test]
+    fn a_terminal_outside_of_the_table_is_unknown() {
+        let foot = Name::Terminal(TerminalKind::Foot);
+        assert_eq!(placeholders(foot, None), None);
+        assert_eq!(iterm2_images(foot), None);
+    }
+}

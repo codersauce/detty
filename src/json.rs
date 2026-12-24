@@ -94,6 +94,7 @@ fn multiplexer(multiplexer: &Multiplexer) -> Value {
         "layer": "multiplexer",
         "kind": text(&multiplexer.kind),
         "version": text(&multiplexer.version),
+        "passthrough": text(&multiplexer.passthrough),
     })
 }
 
@@ -113,6 +114,7 @@ fn capabilities(capabilities: &Capabilities) -> Value {
         })),
         "kitty_graphics": support(&capabilities.kitty_graphics),
         "kitty_placeholders": support(&capabilities.kitty_placeholders),
+        "kitty_through_tmux": support(&capabilities.kitty_through_tmux),
         "iterm2_images": support(&capabilities.iterm2_images),
         "sixel": support(&capabilities.sixel),
         "kitty_keyboard": support(&capabilities.kitty_keyboard),
