@@ -450,7 +450,8 @@ Each step is one pull request, and usable by itself.
 5. **Trying it in `red`**, in its own repository, by the session that works on it.
 6. **Detecting again.** `red` allows one client at a time and asks once per attach,
    so it can wait.
-7. **Live tests on Linux:** tmux and screen on private sockets, inside CI.
+7. **Live tests on Linux** (built): tmux on private sockets, and ssh in a container,
+   inside the one CI job.
 
 CI is one small Linux job. The macOS part is tested by hand until macOS jobs are
 approved. The oldest supported Rust version is 1.88.

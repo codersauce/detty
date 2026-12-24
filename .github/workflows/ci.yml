@@ -31,3 +31,12 @@ jobs:
       - run: cargo doc --locked --no-deps
       - name: What detty says about this runner
         run: cargo run --locked --quiet
+      - name: Live check with tmux
+        run: |
+          command -v tmux || sudo apt-get install -qq -y tmux
+          python3 scripts/live_tmux.py target/debug/detty
+      - name: Live check with ssh
+        run: |
+          docker build --quiet --tag detty-ssh-test scripts/live_ssh
+          docker run --rm --init --volume "$PWD/target/debug/detty:/detty:ro" \
+            --volume "$PWD/scripts/live_ssh.sh:/live.sh:ro" detty-ssh-test bash /live.sh
