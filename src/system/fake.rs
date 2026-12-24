@@ -1,6 +1,10 @@
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
-use super::{Platform, Process, System, WindowSize};
+use super::{CommandError, Platform, Process, System, WindowSize};
 
 /// A machine described by a test.
 ///
@@ -21,6 +25,10 @@ pub struct FakeSystem {
     platform: Platform,
     variables: HashMap<String, String>,
     processes: HashMap<u32, Process>,
+    process_variables: HashMap<(u32, String), String>,
+    process_arguments: HashMap<u32, Vec<String>>,
+    commands: Vec<FakeCommand>,
+    calls: Calls,
     files: HashMap<String, String>,
     links: HashMap<String, String>,
     host_name: Option<String>,
@@ -28,7 +36,33 @@ pub struct FakeSystem {
     window_size: Option<WindowSize>,
 }
 
+#[derive(Debug, Clone)]
+struct FakeCommand {
+    words: Vec<String>,
+    result: Result<String, CommandError>,
+}
+
+/// The commands that were run, each as one line. Clones share the list.
+#[derive(Debug, Clone, Default)]
+pub struct Calls(Arc<Mutex<Vec<String>>>);
+
+impl Calls {
+    /// All commands so far.
+    #[must_use]
+    pub fn list(&self) -> Vec<String> {
+        self.0.lock().map(|calls| calls.clone()).unwrap_or_default()
+    }
+
+    fn add(&self, call: String) {
+        if let Ok(mut calls) = self.0.lock() {
+            calls.push(call);
+        }
+    }
+}
+
 impl FakeSystem {
+    /// The ID of the user.
+    pub const USER_ID: u32 = 1000;
     /// The ID of the program under test.
     pub const PROCESS_ID: u32 = 1000;
 
@@ -49,6 +83,10 @@ impl FakeSystem {
             platform,
             variables: HashMap::new(),
             processes: HashMap::new(),
+            process_variables: HashMap::new(),
+            process_arguments: HashMap::new(),
+            commands: Vec::new(),
+            calls: Calls::default(),
             files: HashMap::new(),
             links: HashMap::new(),
             host_name: None,
@@ -113,6 +151,61 @@ impl FakeSystem {
         self
     }
 
+    /// Adds a chain of processes, nearest first, that ends at process 1. The
+    /// first one gets this ID, and its parents the IDs below it.
+    #[must_use]
+    pub fn processes(mut self, first: u32, names: &[&str]) -> Self {
+        for (level, name) in names.iter().enumerate() {
+            let id = first - u32::try_from(level).unwrap_or(0);
+            let is_last = level + 1 == names.len();
+            self = self.process(Process {
+                id,
+                parent: if is_last { 1 } else { id - 1 },
+                name: (*name).into(),
+                executable: None,
+            });
+        }
+        self.process(Process {
+            id: 1,
+            parent: 0,
+            name: "init".into(),
+            executable: None,
+        })
+    }
+
+    /// Sets an environment variable of another process.
+    #[must_use]
+    pub fn process_variable(mut self, id: u32, name: &str, value: &str) -> Self {
+        self.process_variables
+            .insert((id, name.into()), value.into());
+        self
+    }
+
+    /// Sets the command line of a process, with its name first.
+    #[must_use]
+    pub fn process_arguments(mut self, id: u32, arguments: &[&str]) -> Self {
+        let arguments = arguments.iter().map(ToString::to_string).collect();
+        self.process_arguments.insert(id, arguments);
+        self
+    }
+
+    /// Gives a result to the commands that contain all these words, where the
+    /// first word is the program. The first match counts.
+    #[must_use]
+    pub fn command(mut self, words: &[&str], result: Result<&str, CommandError>) -> Self {
+        self.commands.push(FakeCommand {
+            words: words.iter().map(ToString::to_string).collect(),
+            result: result.map(Into::into),
+        });
+        self
+    }
+
+    /// The commands that this system and its clones have run.
+    #[must_use]
+    pub fn calls(&self) -> Calls {
+        self.calls.clone()
+    }
+
     /// Adds a text file.
     #[must_use]
     pub fn file(mut self, path: &str, contents: &str) -> Self {
@@ -164,6 +257,36 @@ impl System for FakeSystem {
 
     fn process(&self, id: u32) -> Option<Process> {
         self.processes.get(&id).cloned()
+    }
+
+    fn process_variable(&self, id: u32, name: &str) -> Option<String> {
+        self.process_variables.get(&(id, name.to_owned())).cloned()
+    }
+
+    fn process_arguments(&self, id: u32) -> Option<Vec<String>> {
+        self.process_arguments.get(&id).cloned()
+    }
+
+    fn user_id(&self) -> u32 {
+        Self::USER_ID
+    }
+
+    fn run(
+        &self,
+        program: &str,
+        arguments: &[&str],
+        _limit: Duration,
+    ) -> Result<String, CommandError> {
+        self.calls.add(format!("{program} {}", arguments.join(" ")));
+        self.commands
+            .iter()
+            .find(|command| {
+                let (first, rest) = command.words.split_first().expect("a program");
+                first == program && rest.iter().all(|word| arguments.contains(&word.as_str()))
+            })
+            .map_or(Err(CommandError::NotFound), |command| {
+                command.result.clone()
+            })
     }
 
     fn read_file(&self, path: &str) -> Option<String> {

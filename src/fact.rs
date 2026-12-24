@@ -39,12 +39,14 @@ impl fmt::Display for Certainty {
 pub enum Source {
     /// The user or the program decided it.
     Override,
-    /// An environment variable of this process.
+    /// An environment variable of this process, or of the client it was found in.
     Environment,
     /// The parents of this process.
     ProcessTree,
     /// The kernel or files of the operating system.
     System,
+    /// A multiplexer that was asked.
+    Multiplexer,
 }
 
 impl Source {
@@ -56,6 +58,7 @@ impl Source {
             Self::Environment => "environment",
             Self::ProcessTree => "process tree",
             Self::System => "system",
+            Self::Multiplexer => "multiplexer",
         }
     }
 }

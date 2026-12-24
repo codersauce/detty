@@ -11,15 +11,11 @@ use crate::{
     },
     report::{Colors, MultiplexerKind as Mux, TerminalKind as Term},
     system::System,
+    viewpoint::Viewpoint,
 };
 
 /// Longest version we repeat. Variables can come from another machine.
 const MAX_VERSION_LENGTH: usize = 64;
-
-/// The value of a variable, where empty counts as not set.
-fn value(system: &impl System, name: &str) -> Option<String> {
-    system.variable(name).filter(|value| !value.is_empty())
-}
 
 /// A variable that suggests a multiplexer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,7 +26,7 @@ pub(crate) struct Marker {
 }
 
 /// Every sign of a multiplexer, also those left over from an outer one.
-pub(crate) fn multiplexers(system: &impl System) -> Vec<Marker> {
+pub(crate) fn multiplexers(viewpoint: &Viewpoint<'_, impl System>) -> Vec<Marker> {
     let mut markers = Vec::new();
     let mut add = |kind, certainty, observation: String| {
         markers.push(Marker {
@@ -47,12 +43,12 @@ pub(crate) fn multiplexers(system: &impl System) -> Vec<Marker> {
         ("REX_BLOCK", Mux::Rex),
         ("ABDUCO_SESSION", Mux::Abduco),
     ] {
-        if value(system, name).is_some() {
+        if viewpoint.variable(name).is_some() {
             add(kind, Hint, format!("{name} is set"));
         }
     }
     // Set for each new pane, so it names the nearest layer that sets it.
-    if let Some(program) = value(system, "TERM_PROGRAM")
+    if let Some(program) = viewpoint.variable("TERM_PROGRAM")
         && let Some(kind) = multiplexer_named(&program)
     {
         add(kind, Likely, format!("TERM_PROGRAM names {kind}"));
@@ -72,8 +68,8 @@ fn multiplexer_named(program: &str) -> Option<Mux> {
 
 /// The multiplexers that `TERM` allows. It crosses ssh, so after a login it can
 /// describe a multiplexer at the other end.
-pub(crate) fn multiplexers_from_term(system: &impl System) -> Vec<Marker> {
-    let Some(term) = value(system, "TERM") else {
+pub(crate) fn multiplexers_from_term(viewpoint: &Viewpoint<'_, impl System>) -> Vec<Marker> {
+    let Some(term) = viewpoint.variable("TERM") else {
         return Vec::new();
     };
     let marker = |kind, certainty, observation: &str| Marker {
@@ -96,9 +92,9 @@ pub(crate) fn multiplexers_from_term(system: &impl System) -> Vec<Marker> {
 }
 
 /// Claims about which terminal this is.
-pub(crate) fn claim_terminal(system: &impl System, claims: &mut Claims<Term>) {
+pub(crate) fn claim_terminal(viewpoint: &Viewpoint<'_, impl System>, claims: &mut Claims<Term>) {
     // Every terminal sets TERM, so a special value names the nearest one.
-    if let Some(term) = value(system, "TERM")
+    if let Some(term) = viewpoint.variable("TERM")
         && let Some(kind) = terminal_from_term(&term)
     {
         claims.claim(
@@ -108,7 +104,10 @@ pub(crate) fn claim_terminal(system: &impl System, claims: &mut Claims<Term>) {
             format!("TERM is made for {kind}"),
         );
     }
-    if let Some(kind) = value(system, "TERM_PROGRAM").and_then(|name| terminal_named(&name)) {
+    if let Some(kind) = viewpoint
+        .variable("TERM_PROGRAM")
+        .and_then(|name| terminal_named(&name))
+    {
         claims.claim(
             kind,
             Hint,
@@ -116,7 +115,10 @@ pub(crate) fn claim_terminal(system: &impl System, claims: &mut Claims<Term>) {
             format!("TERM_PROGRAM names {kind}"),
         );
     }
-    if value(system, "LC_TERMINAL").is_some_and(|name| name.eq_ignore_ascii_case("iterm2")) {
+    if viewpoint
+        .variable("LC_TERMINAL")
+        .is_some_and(|name| name.eq_ignore_ascii_case("iterm2"))
+    {
         claims.claim(
             Term::ITerm2,
             Hint,
@@ -124,7 +126,10 @@ pub(crate) fn claim_terminal(system: &impl System, claims: &mut Claims<Term>) {
             "LC_TERMINAL names iTerm2",
         );
     }
-    if value(system, "TERMINAL_EMULATOR").is_some_and(|name| name.starts_with("JetBrains")) {
+    if viewpoint
+        .variable("TERMINAL_EMULATOR")
+        .is_some_and(|name| name.starts_with("JetBrains"))
+    {
         claims.claim(
             Term::JetBrains,
             Hint,
@@ -142,7 +147,7 @@ pub(crate) fn claim_terminal(system: &impl System, claims: &mut Claims<Term>) {
         ("WT_SESSION", Term::WindowsTerminal),
         ("XTERM_VERSION", Term::Xterm),
     ] {
-        if value(system, name).is_some() {
+        if viewpoint.variable(name).is_some() {
             claims.claim(kind, Hint, Source::Environment, format!("{name} is set"));
         }
     }
@@ -193,23 +198,31 @@ fn terminal_named(program: &str) -> Option<Term> {
 }
 
 /// `TERM_PROGRAM_VERSION`, if `TERM_PROGRAM` names this terminal.
-pub(crate) fn terminal_version(system: &impl System, kind: Term) -> Option<String> {
-    let program = value(system, "TERM_PROGRAM")?;
+pub(crate) fn terminal_version(
+    viewpoint: &Viewpoint<'_, impl System>,
+    kind: Term,
+) -> Option<String> {
+    let program = viewpoint.variable("TERM_PROGRAM")?;
     (terminal_named(&program) == Some(kind))
-        .then(|| program_version(system))
+        .then(|| program_version(viewpoint))
         .flatten()
 }
 
 /// `TERM_PROGRAM_VERSION`, if `TERM_PROGRAM` names this multiplexer.
-pub(crate) fn multiplexer_version(system: &impl System, kind: Mux) -> Option<String> {
-    let program = value(system, "TERM_PROGRAM")?;
+pub(crate) fn multiplexer_version(
+    viewpoint: &Viewpoint<'_, impl System>,
+    kind: Mux,
+) -> Option<String> {
+    let program = viewpoint.variable("TERM_PROGRAM")?;
     (multiplexer_named(&program) == Some(kind))
-        .then(|| program_version(system))
+        .then(|| program_version(viewpoint))
         .flatten()
 }
 
-fn program_version(system: &impl System) -> Option<String> {
-    value(system, "TERM_PROGRAM_VERSION").and_then(|version| plain_text(&version))
+fn program_version(viewpoint: &Viewpoint<'_, impl System>) -> Option<String> {
+    viewpoint
+        .variable("TERM_PROGRAM_VERSION")
+        .and_then(|version| plain_text(&version))
 }
 
 /// Text from outside, only if it is short and safe to print.
@@ -234,14 +247,14 @@ pub(crate) struct SshLogin {
 }
 
 /// Reads the variables that ssh servers set.
-pub(crate) fn ssh_login(system: &impl System) -> Option<SshLogin> {
+pub(crate) fn ssh_login(viewpoint: &Viewpoint<'_, impl System>) -> Option<SshLogin> {
     let variable = ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"]
         .into_iter()
-        .find(|name| value(system, name).is_some())?;
+        .find(|name| viewpoint.variable(name).is_some())?;
     let (mut peer, mut own) = (None, None);
     if variable != "SSH_TTY" {
         // SSH_CONNECTION: peer, its port, own address, own port.
-        let text = value(system, variable).unwrap_or_default();
+        let text = viewpoint.variable(variable).unwrap_or_default();
         let mut parts = text.split_whitespace();
         peer = parts.next().and_then(address);
         own = parts.nth(1).and_then(address);
@@ -260,9 +273,14 @@ fn address(text: &str) -> Option<IpAddr> {
     Some(address.parse::<IpAddr>().ok()?.to_canonical())
 }
 
+/// Whether this is a GitHub Codespace.
+pub(crate) fn is_codespace(viewpoint: &Viewpoint<'_, impl System>) -> bool {
+    viewpoint.variable("CODESPACES").as_deref() == Some("true")
+}
+
 /// ssh forwards X11 windows through a display on this machine, from number 10.
-pub(crate) fn has_forwarded_display(system: &impl System) -> bool {
-    value(system, "DISPLAY").is_some_and(|display| {
+pub(crate) fn has_forwarded_display(viewpoint: &Viewpoint<'_, impl System>) -> bool {
+    viewpoint.variable("DISPLAY").is_some_and(|display| {
         display
             .rsplit_once(':')
             .is_some_and(|(host, _)| !host.is_empty() && !host.starts_with('/') && host != "unix")
@@ -270,8 +288,8 @@ pub(crate) fn has_forwarded_display(system: &impl System) -> bool {
 }
 
 /// Claims about colors. Terminals can only be asked about this in part.
-pub(crate) fn claim_colors(system: &impl System, claims: &mut Claims<Colors>) {
-    let term = value(system, "TERM").unwrap_or_default();
+pub(crate) fn claim_colors(viewpoint: &Viewpoint<'_, impl System>, claims: &mut Claims<Colors>) {
+    let term = viewpoint.variable("TERM").unwrap_or_default();
     if term == "dumb" {
         claims.claim(
             Colors::Monochrome,
@@ -281,7 +299,8 @@ pub(crate) fn claim_colors(system: &impl System, claims: &mut Claims<Colors>) {
         );
         return;
     }
-    let announced = value(system, "COLORTERM")
+    let announced = viewpoint
+        .variable("COLORTERM")
         .is_some_and(|value| matches!(value.as_str(), "truecolor" | "24bit"));
     if announced {
         claims.claim(
@@ -315,8 +334,12 @@ mod tests {
     use super::*;
     use crate::system::FakeSystem;
 
+    fn login_of(system: &FakeSystem) -> Option<SshLogin> {
+        ssh_login(&Viewpoint::this_program(system))
+    }
+
     fn login(connection: &str) -> SshLogin {
-        ssh_login(&FakeSystem::linux().variable("SSH_CONNECTION", connection)).expect("a login")
+        login_of(&FakeSystem::linux().variable("SSH_CONNECTION", connection)).expect("a login")
     }
 
     #[test]
@@ -342,9 +365,9 @@ mod tests {
     fn an_unreadable_connection_is_still_a_login() {
         let found = login("nonsense");
         assert_eq!((found.peer, found.same_address), (None, false));
-        assert_eq!(ssh_login(&FakeSystem::linux()), None);
+        assert_eq!(login_of(&FakeSystem::linux()), None);
         assert_eq!(
-            ssh_login(&FakeSystem::linux().variable("SSH_CONNECTION", "")),
+            login_of(&FakeSystem::linux().variable("SSH_CONNECTION", "")),
             None
         );
     }
@@ -355,7 +378,7 @@ mod tests {
             let system = FakeSystem::linux()
                 .variable("TERM_PROGRAM", "ghostty")
                 .variable("TERM_PROGRAM_VERSION", text);
-            terminal_version(&system, Term::Ghostty)
+            terminal_version(&Viewpoint::this_program(&system), Term::Ghostty)
         };
         assert_eq!(version("1.3.0").as_deref(), Some("1.3.0"));
         assert_eq!(version("1.3\x1b]0;title\x07"), None);
@@ -367,17 +390,22 @@ mod tests {
         let system = FakeSystem::linux()
             .variable("TERM_PROGRAM", "tmux")
             .variable("TERM_PROGRAM_VERSION", "3.7");
-        assert_eq!(terminal_version(&system, Term::Ghostty), None);
         assert_eq!(
-            multiplexer_version(&system, Mux::Tmux).as_deref(),
+            terminal_version(&Viewpoint::this_program(&system), Term::Ghostty),
+            None
+        );
+        assert_eq!(
+            multiplexer_version(&Viewpoint::this_program(&system), Mux::Tmux).as_deref(),
             Some("3.7")
         );
     }
 
     #[test]
     fn a_local_display_is_not_forwarded() {
-        let display =
-            |value| has_forwarded_display(&FakeSystem::linux().variable("DISPLAY", value));
+        let display = |value| {
+            let system = FakeSystem::linux().variable("DISPLAY", value);
+            has_forwarded_display(&Viewpoint::this_program(&system))
+        };
         assert!(display("localhost:10.0"));
         assert!(!display(":0"));
         assert!(!display("unix:0"));

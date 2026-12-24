@@ -128,6 +128,9 @@ impl Page {
                 Layer::Connection(connection) => {
                     self.fact("connection", &connection.transport, ToString::to_string);
                     self.fact("from", &connection.peer, |peer| privacy.show(peer));
+                    self.fact("from machine", &connection.peer_name, |name| {
+                        privacy.show(name)
+                    });
                 }
                 Layer::Terminal(terminal) => {
                     self.fact("terminal", &terminal.kind, ToString::to_string);

@@ -7,8 +7,8 @@ answer comes with its evidence and with how certain it is.
 The background is in [`research/`](research/): [terminals](research/terminals.md),
 [local or remote](research/remote.md) and [Rex](research/rex.md).
 
-Status on 2026-12-24: step 1 of the [order of work](#order-of-work) is built. The
-rest is the plan.
+Status on 2026-12-24: steps 1 and 2 of the [order of work](#order-of-work) are
+built. The rest is the plan.
 
 ## Three rules
 
@@ -189,19 +189,42 @@ in the first version.
 
 ## Asking multiplexers
 
-**tmux.** `list-panes -a` finds the sessions that contain `TMUX_PANE`, and
-`list-clients` gives each client's process, terminal name, version
-(`client_termtype`), features and cell size. tmux has already asked each terminal,
-so no passthrough is needed. We call the executable of the running server, since
-another version from `PATH` may not speak the same protocol, and fall back to
-`PATH`. The answers for "current client" (`display-message -p`) are guesses when
-several are attached, so we don't use them.
+All commands of one program share one time limit, half a second by default. A tmux
+or Rex that hangs costs that once, however many clients there are.
 
-**Rex.** `rex client ls --json --autostart=false` for the session, and
-`rex block inspect --json` with `rex whoami --json` to learn whether the block
-sees the server's files. Rex has no local/remote flag. A `unix` peer is likely
-local, because the socket could be forwarded. `tailscale` and `tcp` are likely
-remote, because the same machine can also connect that way.
+**tmux.** One command lists all panes and clients. The pane is found through its
+first process, which is among our parents; `TMUX_PANE` is only used when the
+parents can't be seen. Each client is a process, so the walk goes on from there,
+and tmux also tells what the terminal called itself (`client_termtype`). No
+passthrough is needed. Details that matter:
+
+- We call the executable of the running server, since another version from `PATH`
+  may not speak the same protocol, and fall back to `PATH`.
+- `TMUX` is often missing: people nest with `TMUX= tmux attach`, and `sudo` removes
+  it. Then the socket comes from the command line of the server. macOS hides the
+  environment of system programs such as `/bin/zsh`, so asking the parents for
+  their variables isn't enough.
+- The answer has the server's process ID, and another server's answer is refused.
+- A client without a terminal is a script, not a screen.
+- The process with the client's ID must really be tmux. In a container, the same ID
+  can belong to something else.
+- The answers for the "current client" (`display-message -p`) are guesses when
+  several are attached, so we don't use them.
+
+**Rex.** Three calls: the block, the clients of its session, and the server, always
+with `--autostart=false`.
+
+- One app can have two connections with the same process, and only one describes
+  itself. They count once.
+- Clients of kind `cli` or `agent`, tagged Tailscale devices, and clients that lost
+  their connection aren't screens.
+- Rex has no local/remote flag. For a client on a socket, its process decides: the
+  Rex app on this machine is local, an ssh server that forwards the socket is
+  remote. Over the network it is likely remote, since the same machine can come that
+  way too.
+- `host_id` says whether the block belongs to the server's machine *and account*.
+  If it doesn't, files aren't shared, and we can't conclude anything about the
+  screen from how it reached the server: unknown.
 
 **Zellij, screen, herdr.** Recognised, but they don't tell who is attached.
 
@@ -278,6 +301,24 @@ owner. Its only input reader is crossterm, which doesn't hand out raw bytes, so
 `red` would ask before its event loop starts, or teach its own copy of crossterm
 to feed the probe.
 
+What the author of its image support asked for, most important first:
+
+1. Kitty images, answered by the terminal. Confirmed, refused and no answer must be
+   three different results, because `red` uses the environment only after no answer.
+2. Cell size in pixels, once at the start.
+3. Inside tmux: whether passthrough works, and which sequences need wrapping.
+4. Unicode placeholders, separate from Kitty images.
+5. Sixel. 6. iTerm2 images.
+
+And about the call itself:
+
+- One answer for "here" is enough. One blocking call after raw mode is on and before
+  crossterm reads. Feeding from an event loop must stay optional.
+- It returns when the last expected reply is in, with a limit the caller sets.
+- Typed bytes come back raw and in order, also an incomplete sequence at the end.
+- After it returns, either no reply can arrive any more, or the result says that one
+  is still outstanding. crossterm would show a late one as typed text.
+
 ## Compared with qwertty
 
 [qwertty](https://github.com/joshka/qwertty) (MIT or Apache-2.0; version 0.1.6
@@ -346,13 +387,13 @@ Each step is one pull request, and usable by itself.
 
 1. **Passive part** (built): facts and evidence, host, environment, process tree,
    overrides, `FakeSystem`, the `detty` command with `--json`.
-2. **Asking multiplexers:** tmux, then Rex, with nested servers and the walk from
-   each client.
-3. **Detecting again.**
-4. **The probe engine** and its recorded replies, then `ask_terminal`.
-5. **Quirks** and combining all layers into `capabilities`.
-6. **Live tests on Linux:** tmux and screen on private sockets, inside CI.
-7. **Trying it in `red`**, in its own repository, when its owner says so.
+2. **Asking multiplexers** (built): tmux and Rex, inside each other too.
+3. **The probe engine** and its recorded replies, then `ask_terminal`.
+4. **Quirks** and combining all layers into `capabilities`.
+5. **Trying it in `red`**, in its own repository, by the session that works on it.
+6. **Detecting again.** `red` allows one client at a time and asks once per attach,
+   so it can wait.
+7. **Live tests on Linux:** tmux and screen on private sockets, inside CI.
 
 CI is one small Linux job. The macOS part is tested by hand until macOS jobs are
 approved. The oldest supported Rust version is 1.88.

@@ -1,5 +1,7 @@
 //! Puts the layers together.
 
+use std::time::Duration;
+
 use crate::{
     environment,
     fact::{
@@ -7,9 +9,11 @@ use crate::{
         Claims, Fact, Source,
     },
     host,
+    multiplexers::Asker,
     report::{Capabilities, CellSize, Overall, Report},
-    screens,
+    screens::{self, Explorer},
     system::{RealSystem, System, WindowSize},
+    viewpoint::Viewpoint,
 };
 
 /// The variable with which a user overrides the answer about locality.
@@ -17,13 +21,23 @@ const LOCALITY_VARIABLE: &str = "DETTY_LOCALITY";
 
 const NOT_BUILT: &str = "asking the terminal isn't built yet";
 
+/// The time that tmux and Rex get, each, for all questions together.
+const DEFAULT_ASKING_LIMIT: Duration = Duration::from_millis(500);
+
 /// Finds out where this program runs and what shows it.
 ///
 /// Nothing here writes to the terminal or changes a setting.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Detector<S = RealSystem> {
     system: S,
     locality: Option<Overall>,
+    asking_limit: Option<Duration>,
+}
+
+impl Default for Detector {
+    fn default() -> Self {
+        Self::with_system(RealSystem)
+    }
 }
 
 impl Detector {
@@ -41,6 +55,7 @@ impl<S: System> Detector<S> {
         Self {
             system,
             locality: None,
+            asking_limit: Some(DEFAULT_ASKING_LIMIT),
         }
     }
 
@@ -54,18 +69,31 @@ impl<S: System> Detector<S> {
         self
     }
 
-    /// Looks at the environment, the process tree and the operating system.
+    /// Sets how long tmux and Rex may take, each, for all questions together.
+    /// `None` turns asking off, so that no other program is started.
+    ///
+    /// The default is half a second for each.
+    #[must_use]
+    pub const fn ask_multiplexers(mut self, limit: Option<Duration>) -> Self {
+        self.asking_limit = limit;
+        self
+    }
+
+    /// Looks at the environment, the process tree and the operating system, and
+    /// asks tmux or Rex who is attached.
     #[must_use]
     pub fn detect(&self) -> Report {
         let host = host::detect(&self.system);
-        let surroundings = screens::detect(&self.system, &host);
+        let asker = Asker::new(&self.system, self.asking_limit);
+        let surroundings =
+            Explorer::new(&host, &asker).explore(&Viewpoint::this_program(&self.system));
         let locality = self
             .overridden_locality()
             .unwrap_or_else(|| screens::overall(&surroundings.screens));
-        let capabilities = self.capabilities(!surroundings.inside.is_empty());
+        let capabilities = self.capabilities(surroundings.inside.is_some());
         Report {
             host,
-            inside: surroundings.inside,
+            inside: surroundings.inside.into_iter().collect(),
             screens: surroundings.screens,
             locality,
             capabilities,
@@ -97,7 +125,7 @@ impl<S: System> Detector<S> {
 
     fn capabilities(&self, in_multiplexer: bool) -> Capabilities {
         let mut colors = Claims::new();
-        environment::claim_colors(&self.system, &mut colors);
+        environment::claim_colors(&Viewpoint::this_program(&self.system), &mut colors);
         let window = self.window();
         Capabilities {
             colors: colors.decide("no variable tells the number of colors"),
