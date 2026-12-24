@@ -502,6 +502,12 @@ docker run --rm --init --cpus 4 --shm-size 256m -v "$TARGET/debug/detty":/detty:
 `$TARGET` is any folder for the Linux build. The terminals aren't part of CI, because
 their image is large.
 
+**Recorded cases.** `tests/recorded` has reports from real machines, which every pull
+request plays back without the machine. For a new one, copy a file there and fill in
+what the report shows: the variables, the processes from this program up, the files, the
+answers of the multiplexer, the terminal's raw replies, and the right answers, which can
+differ from what detty said. Replace names, addresses and IDs with invented ones.
+
 Invented machines accept what we imagine. The live runs found what we didn't: made-up
 cell sizes, renamed client processes, missing variables, and an option of `rex` in
 the wrong place. So each step gets a live run before it is merged, and what it finds

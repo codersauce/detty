@@ -1,0 +1,63 @@
+{
+  "about": "tmux 3.7c in WSL2 (Alpine 3.24) in Windows Terminal 1.23. The real cell is 10x20 pixels, but tmux says 16x32.",
+  "recorded": "2026-12-24",
+  "system": "linux",
+  "variables": {
+    "TERM": "tmux-256color",
+    "COLORTERM": "truecolor",
+    "TERM_PROGRAM": "tmux",
+    "TERM_PROGRAM_VERSION": "3.7c",
+    "TMUX": "/tmp/tmux-0/default,94,0",
+    "TMUX_PANE": "%0",
+    "WT_SESSION": "00000000-0000-4000-8000-000000000001",
+    "WT_PROFILE_ID": "{00000000-0000-4000-8000-000000000002}",
+    "WSLENV": "WT_SESSION:WT_PROFILE_ID:",
+    "WSL_INTEROP": "/run/WSL/50_interop"
+  },
+  "processes": [
+    [101, 95, "detty"],
+    [95, 94, "sh"],
+    [94, 89, "tmux: server"],
+    [
+      91,
+      90,
+      "tmux: client",
+      {
+        "TERM": "xterm-256color",
+        "WT_SESSION": "00000000-0000-4000-8000-000000000001",
+        "WT_PROFILE_ID": "{00000000-0000-4000-8000-000000000002}",
+        "WSLENV": "WT_SESSION:WT_PROFILE_ID:",
+        "WSL_INTEROP": "/run/WSL/50_interop"
+      }
+    ],
+    [90, 89, "sh"],
+    [89, 88, "Relay(90)"],
+    [88, 1, "SessionLeader"],
+    [1, 0, "init(Alpine-3.2"]
+  ],
+  "files": {
+    "/proc/sys/kernel/osrelease": "6.18.58.1-microsoft-standard-WSL2\n"
+  },
+  "window": [110, 29, 1760, 928],
+  "commands": [
+    ["tmux list-clients", "pane|94|%0|95|$0|3.7c|off|external\nclient|91|$0|/dev/pts/0|xterm-256color||\n"]
+  ],
+  "replies": "\u001bP>|tmux 3.7c\u001b\\\u001b[6;32;16t\u001b[?2026;2$y\u001b[?1;2;4c",
+  "expected": {
+    "machine": "WSL (certain)",
+    "inside": ["tmux (certain)"],
+    "screens": [
+      ["Windows Terminal (hint)"]
+    ],
+    "locality": "local (hint)",
+    "window": "110x29 cells, 0x0 pixels (certain)",
+    "cell": "unknown",
+    "colors": "24-bit (hint)",
+    "sixel": "yes (hint)",
+    "clipboard": "no (certain)",
+    "hyperlinks": "no (likely)",
+    "synchronized_output": "yes (certain)",
+    "kitty_graphics": "no (likely)",
+    "kitty_through_tmux": "no (certain)"
+  }
+}
