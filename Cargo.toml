@@ -11,8 +11,6 @@ readme = "README.md"
 keywords = ["terminal", "tty", "tmux", "ssh", "detect"]
 categories = ["command-line-interface", "command-line-utilities"]
 include = ["/src", "/tests", "/examples", "/README.md", "/CHANGELOG.md", "/LICENSE"]
-# Publishing waits for the project's owner.
-publish = false
 
 [dependencies]
 libc = "0.2"

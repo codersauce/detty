@@ -4,7 +4,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/). Before 1.0, a new minor
 version can change the interface.
 
-## [Unreleased]
+## [0.1.0] - 2026-12-24
 
 The first version, for macOS and Linux.
 
@@ -29,3 +29,5 @@ The first version, for macOS and Linux.
 ### Not in this version
 
 - Windows. detty doesn't compile there yet.
+
+[0.1.0]: https://github.com/codersauce/detty/releases/tag/v0.1.0
