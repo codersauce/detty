@@ -22,7 +22,7 @@ use crate::{
 const LOCALITY_VARIABLE: &str = "DETTY_LOCALITY";
 
 const NOT_ASKED: &str = "the terminal wasn't asked";
-const NOT_BUILT: &str = "this isn't built yet";
+const NOT_BUILT: &str = "detty doesn't look into this yet";
 
 /// The time that tmux and Rex get, each, for all questions together. Usually they
 /// need less than a tenth of it, but a busy machine can take most of it.

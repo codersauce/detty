@@ -1,0 +1,25 @@
+# Changelog
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
+versions follow [Semantic Versioning](https://semver.org/). Before 1.0, a new minor
+version can change the interface.
+
+## [Unreleased]
+
+The first version, for macOS and Linux.
+
+### Added
+
+- `Detector::detect` finds out where a program runs, which multiplexers and terminals
+  show it, and whether each screen is local or remote. It asks tmux and Rex who is
+  attached.
+- `Detector::detect_quickly` does the same without asking anyone.
+- `Detector::ask_terminal` asks the terminal for its name, images, keyboard protocol,
+  cell size, 24-bit color and synchronized output. It gives back everything that was
+  typed meanwhile. `Probe` is the same without input and output.
+- `Detector::detect_again` returns a new report if somebody came or left.
+- Every answer has its certainty and evidence. Unknown, unsupported, not in time and
+  not asked are different answers.
+- Host names and addresses are hidden unless they are asked for.
+- `system::FakeSystem` describes a machine for tests.
+- The `detty` command, with `--json`.

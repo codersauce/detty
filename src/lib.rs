@@ -16,9 +16,12 @@
 //! What a report can't know: when a local terminal is itself seen through VNC, a
 //! remote desktop or a browser, it still counts as local.
 //!
-//! This version looks at the environment, the process tree and the operating
+//! [`Detector::detect`] looks at the environment, the process tree and the operating
 //! system, and asks tmux and Rex who is attached. [`Detector::ask_terminal`] asks
 //! the terminal what it can do. What nobody was asked is [`Answer::NotAsked`].
+
+#[cfg(not(unix))]
+compile_error!("detty supports macOS and Linux");
 
 mod ancestry;
 mod detector;
@@ -46,7 +49,12 @@ pub use private::Private;
 pub use probe::{Asked, Probe, Question, Reaction};
 pub use report::{
     Capabilities, CellSize, Colors, Connection, Container, Host, Layer, Locality, Machine,
-    Multiplexer, MultiplexerKind, Overall, Report, Screen, Support, Terminal, TerminalKind,
-    Transport,
+    Multiplexer, MultiplexerKind, Overall, Passthrough, Report, Screen, Support, Terminal,
+    TerminalKind, Transport,
 };
 pub use system::WindowSize;
+
+/// Compiles the example in the README.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;

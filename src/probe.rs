@@ -286,7 +286,12 @@ impl Probe {
                     Source::KnownTerminals,
                     "this kind of terminal is known for it",
                 ),
-                None => Claims::new().decide("it can't be asked, and nothing is known about it"),
+                None => match self.skipped {
+                    Some(why) => Fact::not_asked(why),
+                    None => {
+                        Claims::new().decide("it can't be asked, and nothing is known about it")
+                    }
+                },
             });
         can.synchronized_output
             .weigh(support(Question::SynchronizedOutput));

@@ -264,6 +264,8 @@ impl FakeSystem {
     }
 }
 
+impl super::sealed::Sealed for FakeSystem {}
+
 impl System for FakeSystem {
     fn platform(&self) -> Platform {
         self.platform

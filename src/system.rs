@@ -70,8 +70,16 @@ pub struct WindowSize {
     pub pixel_height: u16,
 }
 
+mod sealed {
+    /// Keeps [`System`](super::System) open for new methods.
+    pub trait Sealed {}
+}
+
 /// Read access to the machine. Nothing here writes to the terminal.
-pub trait System {
+///
+/// Only [`RealSystem`] and [`FakeSystem`] implement it. Other crates can't, so that
+/// a new method doesn't break them.
+pub trait System: sealed::Sealed {
     /// The operating system.
     fn platform(&self) -> Platform;
     /// An environment variable of this process.
@@ -86,7 +94,7 @@ pub trait System {
     fn process_arguments(&self, id: u32) -> Option<Vec<String>>;
     /// All processes of the user that runs this program.
     fn own_processes(&self) -> Vec<Process>;
-    /// The open TCP connections of a process. None if they can't be read.
+    /// The open TCP connections of a process. Empty if they can't be read.
     fn tcp_connections(&self, id: u32) -> Vec<TcpConnection>;
     /// The ID of the user that runs this program.
     fn user_id(&self) -> u32;

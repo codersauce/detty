@@ -6,14 +6,21 @@ rust-version = "1.88"
 description = "Where a program runs, what shows it, whether the screen is local or remote, and what the terminal can do, with evidence."
 license = "MIT"
 repository = "https://github.com/codersauce/detty"
+documentation = "https://docs.rs/detty"
+readme = "README.md"
 keywords = ["terminal", "tty", "tmux", "ssh", "detect"]
-categories = ["command-line-interface"]
+categories = ["command-line-interface", "command-line-utilities"]
+include = ["/src", "/tests", "/examples", "/README.md", "/CHANGELOG.md", "/LICENSE"]
 # Publishing waits for the project's owner.
 publish = false
 
 [dependencies]
 libc = "0.2"
 serde_json = "1"
+
+# Where it runs: the parts that read the system differ.
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu", "aarch64-apple-darwin"]
 
 [lints.rust]
 missing_docs = "warn"

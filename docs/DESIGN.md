@@ -60,7 +60,7 @@ if probe.is_complete() || deadline.has_passed() {
 }
 ```
 
-The names may still change until the first release.
+The names may still change before 1.0.
 
 ## Facts: value, certainty, evidence
 
@@ -203,9 +203,10 @@ All commands of one program share one time limit, one second by default and five
 the `detty` command. A tmux or Rex that hangs costs that once, however many clients
 there are. The answer is then "not in time", which is not "unknown": it can change.
 
-detty itself needs about a millisecond, or some more to find such an ssh client. The rest is starting `rex`, about 50 to 70 ms
-each on a busy Mac, so its three commands run at the same time. `detect_quickly()`
-asks nobody: an editor starts with that, and gets the full report from a thread.
+detty itself needs about a millisecond, or some more to find such an ssh client. The
+rest is starting `rex`, about 50 to 70 ms each on a busy Mac, so its three commands
+run at the same time. `detect_quickly()` asks nobody: an editor starts with that,
+and gets the full report from a thread.
 
 **tmux.** One command lists all panes and clients. The pane is found through its
 first process, which is among our parents; `TMUX_PANE` is only used when the
@@ -276,8 +277,9 @@ pixels, its own default, through the kernel as if it had been measured.
   discards what the user typed, and put back afterwards. Already raw stays raw.
   Ctrl+C still works, but a program that dies from it meanwhile can't put them back.
 - `select`, not `poll`: macOS doesn't support `poll` on `/dev/tty`.
-- **Shared memory** (Kitty `t=s`, not built yet) proves that the terminal shares this machine's
-  memory. It will be off unless asked for, because it creates an object on the system.
+- **Shared memory** (Kitty `t=s`, not built yet) proves that the terminal shares this
+  machine's memory. It will be off unless asked for, because it creates an object on
+  the system.
 
 Colors of the theme, mode 2031 and links aren't asked yet.
 
@@ -325,8 +327,8 @@ It costs as much as the first time, about 80 ms in Rex, nearly all of it for sta
 calls it from a thread. The new report doesn't have the terminal's answers, because
 another terminal may be looking now.
 
-detty installs no signal handlers and starts no threads of its own. The program calls it
-when it gains focus, is resized or resumes, and with a slow timer if it cares
+detty installs no signal handlers and starts no threads of its own. The program calls
+it when it gains focus, is resized or resumes, and with a slow timer if it cares
 about a client that attaches with the same size. The program's own environment
 never changes after it starts, so it is not read as news.
 
@@ -345,9 +347,10 @@ their own decisions. The probe is tested with recorded replies: split at every
 byte, reordered, late, missing, repeated, and mixed with keys and pastes. Names
 and addresses in tests are invented; addresses come from the documentation ranges.
 
-## What `red` needs
+## What an editor needs
 
-Read from its sources; nothing there was changed.
+[red](https://github.com/codersauce/red) is the first program that will use detty.
+Read from its sources on 2026-12-24:
 
 | Today | With detty |
 |---|---|
@@ -355,7 +358,7 @@ Read from its sources; nothing there was changed.
 | In tmux, *all* questions, also DA1, go through passthrough. With passthrough off nothing answers. | tmux answers for itself; passthrough only where it is on |
 | Cell size falls back to 10×20 | Unknown stays visible; the editor chooses its own fallback |
 | Clipboard: any `SSH_*` variable means remote, and tmux always means OSC 52 | `locality`, for the clients attached now |
-| Keyboard: asks through crossterm, else guesses from `TERM` | `capabilities.keyboard` |
+| Keyboard: asks through crossterm, else guesses from `TERM` | `capabilities.kitty_keyboard` |
 
 `red` can run detached, with frontends that attach. Detection therefore belongs in
 the **frontend**, and the report must be plain data that can be sent to the
@@ -363,7 +366,7 @@ owner. Its only input reader is crossterm, which doesn't hand out raw bytes, so
 `red` would ask before its event loop starts, or teach its own copy of crossterm
 to feed the probe.
 
-What the author of its image support asked for, most important first:
+What its support for images needs, most important first:
 
 1. Kitty images, answered by the terminal. Confirmed, refused and no answer must be
    three different results, because `red` uses the environment only after no answer.
@@ -407,10 +410,9 @@ a blocking and a Tokio version, and a good collection of recorded replies.
 - Layers 3 and 4 are the reason detty exists, and don't fit qwertty's purpose: a
   terminal library shouldn't have to read process tables and call `tmux`.
 
-So: a separate library, with a small probe of its own. Two things are worth
-raising with its author once detty is public, and both wait for the owner of this
-project: making its matching engine public, so that detty could drop its own
-probe, and sharing recorded replies, whose format we should stay close to.
+So: a separate library, with a small probe of its own. Two things could bring them
+closer: a public matching engine in qwertty, so that detty could drop its own probe,
+and shared recorded replies, for which detty should stay close to its format.
 
 Ideas taken, with thanks and without copying code: findings with evidence and
 "unknown is not unsupported" (qwertty), rules with priorities and separate
@@ -452,14 +454,13 @@ Each step is one pull request, and usable by itself.
 2. **Asking multiplexers** (built): tmux and Rex, inside each other too.
 3. **The probe engine** and `ask_terminal` (built).
 4. **Known terminals** and images through tmux (built).
-5. **Trying it in `red`**, in its own repository, by the session that works on it.
+5. **Trying it in `red`.**
 6. **Detecting again** (built). `red` allows one client at a time and asks once per
    attach, so it doesn't need it yet.
 7. **Live tests on Linux** (built): tmux on private sockets, and ssh in a container,
    inside the one CI job.
 
-CI is one small Linux job. The macOS part is tested by hand until macOS jobs are
-approved. The oldest supported Rust version is 1.88.
+CI is one Linux job, and the macOS part is tested by hand. The oldest supported Rust version is 1.88.
 
 ## Checking a change
 
