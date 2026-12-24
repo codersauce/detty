@@ -6,6 +6,8 @@ use std::time::Duration;
 mod fake;
 #[allow(unsafe_code)]
 mod native;
+#[allow(unsafe_code)]
+pub(crate) mod tty;
 
 pub use fake::FakeSystem;
 pub use native::RealSystem;

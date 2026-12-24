@@ -1,0 +1,167 @@
+use super::*;
+use crate::{Answer, Detector, system::FakeSystem};
+
+const DONE: &[u8] = b"\x1b[?62;4c";
+
+fn report() -> Report {
+    let system = FakeSystem::linux()
+        .parents(&["bash", "sshd"])
+        .variable("TERM", "xterm-256color");
+    Detector::with_system(system).detect()
+}
+
+/// Feeds the parts, then ends the round. The typed bytes are all in the result.
+fn ask(parts: &[&[u8]]) -> (Report, Asked) {
+    let mut report = report();
+    let mut probe = Probe::new(&report);
+    let mut typed = Vec::new();
+    for part in parts {
+        typed.extend(probe.feed(part));
+    }
+    let mut asked = probe.finish(&mut report);
+    typed.append(&mut asked.typed);
+    asked.typed = typed;
+    (report, asked)
+}
+
+#[test]
+fn confirmed_refused_silent_and_late_are_four_answers() {
+    let graphics = |parts: &[&[u8]]| {
+        let (report, asked) = ask(parts);
+        let fact = report.capabilities.kitty_graphics;
+        (
+            asked.reaction(Question::KittyGraphics),
+            fact.value().copied(),
+            fact.certainty(),
+        )
+    };
+    let (yes, no) = (Some(Support::Yes), Some(Support::No));
+    assert_eq!(
+        graphics(&[b"\x1b_Gi=4207;OK\x1b\\", DONE]),
+        (Reaction::Confirmed, yes, Some(Certain))
+    );
+    assert_eq!(
+        graphics(&[b"\x1b_Gi=4207;EINVAL:x\x1b\\", DONE]),
+        (Reaction::Refused, no, Some(Certain))
+    );
+    assert_eq!(graphics(&[DONE]), (Reaction::Silent, no, Some(Likely)));
+    assert_eq!(graphics(&[]), (Reaction::Outstanding, None, None));
+}
+
+#[test]
+fn nothing_is_outstanding_after_the_last_reply() {
+    let (_, asked) = ask(&[b"typed", DONE]);
+    assert_eq!(asked.outstanding, []);
+    assert_eq!(asked.typed, b"typed");
+
+    // The time was over in the middle of a reply.
+    let (report, asked) = ask(&[b"\x1b[?0u\x1b[6;2"]);
+    assert!(!asked.outstanding.contains(&Question::KittyKeyboard));
+    assert!(asked.outstanding.contains(&Question::CellSize));
+    assert!(asked.outstanding.contains(&Question::Attributes));
+    assert_eq!(asked.typed, b"\x1b[6;2");
+    let sixel = &report.capabilities.sixel;
+    assert!(matches!(sixel.answer(), Answer::NotInTime { .. }));
+}
+
+#[test]
+fn the_first_of_two_replies_counts_and_both_are_removed() {
+    let (report, asked) = ask(&[b"\x1b[6;20;10t\x1b[6;99;99t", DONE]);
+    let cell = report.capabilities.cell.value();
+    assert_eq!(cell.map(|cell| (cell.width, cell.height)), Some((10, 20)));
+    assert_eq!(asked.typed, b"");
+}
+
+#[test]
+fn modes_have_more_states_than_on_and_off() {
+    for (state, expected) in [
+        ("0", Support::No),
+        ("1", Support::Yes),
+        ("2", Support::Yes),
+        ("4", Support::No),
+    ] {
+        let reply = format!("\x1b[?2026;{state}$y");
+        let (report, _) = ask(&[reply.as_bytes(), DONE]);
+        assert_eq!(
+            report.capabilities.synchronized_output.value(),
+            Some(&expected)
+        );
+    }
+}
+
+#[test]
+fn a_cell_without_a_size_is_no_answer() {
+    let (report, asked) = ask(&[b"\x1b[6;0;0t", DONE]);
+    assert_eq!(report.capabilities.cell.value(), None);
+    assert_eq!(asked.reaction(Question::CellSize), Reaction::Refused);
+}
+
+#[test]
+fn the_name_goes_to_the_layer_that_answered() {
+    let (report, _) = ask(&[b"\x1bP>|ghostty 1.3.0\x1b\\", DONE]);
+    let screens = report.screens.value().expect("one screen");
+    let Some(Layer::Terminal(terminal)) = screens[0].path.last() else {
+        panic!("the path must end at a terminal");
+    };
+    assert_eq!(terminal.kind.value(), Some(&TerminalKind::Ghostty));
+    assert_eq!(terminal.version.value().map(String::as_str), Some("1.3.0"));
+}
+
+#[test]
+fn terminals_that_would_show_the_questions_are_not_asked() {
+    let of = |system| Probe::new(&Detector::with_system(system).detect()).questions();
+    let linux = || FakeSystem::linux().parents(&["bash"]);
+    assert!(of(linux()).is_empty());
+    assert!(of(linux().variable("TERM", "dumb")).is_empty());
+    assert!(of(linux().variable("TERM", "linux")).is_empty());
+    let apple = FakeSystem::mac().parents(&["zsh", "login", "Terminal"]);
+    assert!(of(apple.variable("TERM", "xterm-256color")).is_empty());
+
+    let questions = of(linux().variable("TERM", "xterm-256color"));
+    assert!(questions.ends_with(b"\x1b[c"), "DA1 must be last");
+}
+
+/// The shapes that real terminals send, as described by the captures of qwertty.
+#[test]
+fn every_known_last_reply_ends_the_round() {
+    for last in [
+        &b"\x1b[?6c"[..],
+        b"\x1b[?62;c",
+        b"\x1b[?1;2;4c",
+        b"\x1b[?65;4;6;18;22c",
+        b"\x1b[?64;1;2;6;9;15;17;18;21;22;28c",
+    ] {
+        let (_, asked) = ask(&[last]);
+        assert_eq!((asked.typed, asked.outstanding), (vec![], vec![]));
+    }
+}
+
+#[test]
+fn a_multiplexer_answers_for_a_terminal_it_may_not_know() {
+    let system = FakeSystem::linux()
+        .parents(&["sh", "tmux: server"])
+        .variable("TERM", "tmux-256color");
+    let mut report = Detector::with_system(system).detect_quickly();
+    let mut probe = Probe::new(&report);
+    probe.feed(b"\x1bP>|tmux 3.7\x1b\\\x1b[6;32;16t\x1b[?1;2;4c");
+    probe.finish(&mut report);
+    let can = &report.capabilities;
+    assert_eq!(can.cell.certainty(), Some(Hint));
+    assert_eq!(can.sixel.certainty(), Some(Hint));
+    let version = report.inside[0].version.value();
+    assert_eq!(version.map(String::as_str), Some("3.7"));
+}
+
+#[test]
+fn one_of_the_two_names_for_true_color_is_enough() {
+    let color = |replies: &[u8]| {
+        let (report, _) = ask(&[replies, DONE]);
+        let colors = &report.capabilities.colors;
+        (colors.value().copied(), colors.certainty())
+    };
+    let confirmed = (Some(Colors::TrueColor), Some(Certain));
+    assert_eq!(color(b"\x1bP0+r524742\x1b\\\x1bP1+r5463\x1b\\"), confirmed);
+    // Not a "no": what the variables say stays.
+    let from_term = (Some(Colors::Palette256), Some(Hint));
+    assert_eq!(color(b"\x1bP0+r524742\x1b\\"), from_term);
+}

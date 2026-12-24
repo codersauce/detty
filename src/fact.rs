@@ -47,6 +47,8 @@ pub enum Source {
     System,
     /// A multiplexer that was asked.
     Multiplexer,
+    /// The terminal, or the multiplexer in its place, that was asked.
+    Terminal,
 }
 
 impl Source {
@@ -59,6 +61,7 @@ impl Source {
             Self::ProcessTree => "process tree",
             Self::System => "system",
             Self::Multiplexer => "multiplexer",
+            Self::Terminal => "terminal",
         }
     }
 }
@@ -219,6 +222,42 @@ impl<T> Fact<T> {
                 observation: observation.into(),
                 stance: Stance::For,
             }],
+        }
+    }
+}
+
+impl<T: PartialEq> Fact<T> {
+    /// Adds what was found later. The newer answer wins if it is at least as
+    /// certain; the evidence of both stays.
+    pub(crate) fn weigh(&mut self, newer: Self) {
+        let is_known = newer.value().is_some();
+        let newer_wins = if is_known {
+            newer.certainty() >= self.certainty()
+        } else {
+            self.value().is_none()
+        };
+        let agree = is_known && newer.value() == self.value();
+        let mut loser = if newer_wins {
+            std::mem::replace(self, newer)
+        } else {
+            newer
+        };
+        let is_answered = loser.value().is_some() && !agree;
+        for evidence in &mut loser.evidence {
+            if is_answered {
+                evidence.stance = match evidence.stance {
+                    Stance::For => Stance::Against,
+                    _ => Stance::Neutral,
+                };
+            }
+        }
+        self.evidence.append(&mut loser.evidence);
+    }
+
+    /// Changes a known value in place.
+    pub(crate) fn change(&mut self, change: impl FnOnce(&mut T)) {
+        if let Answer::Known { value, .. } = &mut self.answer {
+            change(value);
         }
     }
 }
@@ -413,6 +452,24 @@ mod tests {
             }
         );
         assert_eq!(fact.evidence().len(), 2);
+    }
+
+    #[test]
+    fn a_newer_answer_wins_unless_it_is_less_certain() {
+        let fact = |value, certainty| Fact::known(value, certainty, Source::Terminal, "a test");
+        let mut one = fact(1, Certainty::Likely);
+        one.weigh(fact(2, Certainty::Hint));
+        assert_eq!(one.value(), Some(&1));
+        assert_eq!(stances(&one), [Stance::For, Stance::Against]);
+        one.weigh(fact(3, Certainty::Certain));
+        assert_eq!(one.value(), Some(&3));
+        assert_eq!(stances(&one)[..2], [Stance::For, Stance::Against]);
+        // No answer doesn't replace one, but it replaces "not asked".
+        one.weigh(Claims::new().not_in_time("late"));
+        assert_eq!(one.value(), Some(&3));
+        let mut open = Fact::<u8>::not_asked("a test");
+        open.weigh(Claims::new().not_in_time("late"));
+        assert!(matches!(open.answer(), Answer::NotInTime { .. }));
     }
 
     #[test]
