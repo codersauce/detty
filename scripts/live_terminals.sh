@@ -3,10 +3,10 @@
 # directly and in tmux.
 #
 #     docker build -t detty-terminals scripts/live_terminals
-#     docker run --rm --init --cpus 4 --shm-size 256m \
-#         -v "$TARGET/debug/detty":/detty:ro \
-#         -v "$PWD/scripts/live_terminals.sh:/live.sh:ro" detty-terminals bash /live.sh
+#     docker run --rm --init --cpus 4 --shm-size 256m -v "$TARGET/debug/detty":/detty:ro \
+#         -v "$PWD/scripts":/scripts:ro detty-terminals bash /scripts/live_terminals.sh
 #
+# With `-v FOLDER:/out` the reports stay in FOLDER.
 # With `-e SHOW=1` it prints everything that detty says.
 set -u
 [ -f /.dockerenv ] || { echo "only for a container"; exit 1; }
@@ -49,42 +49,13 @@ in_display xfce 18 xfce4-terminal --disable-server -x /inside.sh xfce & waiting+
 wait "${waiting[@]}"
 
 [ -z "${SHOW:-}" ] || tail -n +1 /out/*.txt
-python3 - <<'PYTHON'
-import json, sys
-
-# The kind, then Kitty images, Kitty keyboard, Sixel and synchronized output.
-# None is unknown.
-EXPECTED = {
-    "alacritty": ("Alacritty", False, True, False, True),
-    "foot": ("foot", False, True, True, True),
-    "kitty": ("kitty", True, True, False, True),
-    "xterm": ("xterm", False, False, False, False),
-    "gnome": ("GNOME Terminal", False, False, False, False),
-    "konsole": ("Konsole", True, False, True, None),
-    "urxvt": ("rxvt-unicode", False, False, False, False),
-    "xfce": ("Xfce Terminal", False, False, False, False),
-}
-ASKED = ["kitty_graphics", "kitty_keyboard", "sixel", "synchronized_output"]
-
-def seen(name):
-    """The kind of the only terminal, and the report."""
-    report = json.load(open(f"/out/{name}.json"))
-    [screen] = report["screens"]["value"]
-    assert report["locality"]["value"] == "local"
-    return screen["path"][-1]["kind"]["value"], report
-
-failed = False
-for name, (kind, *expected) in EXPECTED.items():
-    try:
-        found, report = seen(name)
-        can = [report["capabilities"][what].get("value") for what in ASKED]
-        in_tmux, _ = seen(f"{name}-tmux")
-        right = (found, in_tmux, can) == (kind, kind, expected)
-        print("ok   " if right else "WRONG", name, found, in_tmux, can)
-    except Exception as error:
-        right = False
-        print("WRONG", name, "no usable answer:", repr(error))
-        print(*open(f"/out/{name}.log", errors="replace").readlines()[-5:], sep="    ")
-    failed |= not right
-sys.exit(failed)
-PYTHON
+for package in alacritty foot kitty xterm gnome-terminal konsole rxvt-unicode xfce4-terminal; do
+    case $package in
+        gnome-terminal) name=gnome ;;
+        rxvt-unicode) name=urxvt ;;
+        xfce4-terminal) name=xfce ;;
+        *) name=$package ;;
+    esac
+    dpkg-query -W -f '${Version}' "$package" > "/out/$name.version"
+done
+python3 /scripts/check_reports.py linux /out

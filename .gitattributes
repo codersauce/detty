@@ -1,0 +1,2 @@
+# The scripts also run in WSL from a checkout on Windows.
+*.sh text eol=lf

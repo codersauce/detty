@@ -504,11 +504,16 @@ docker run --rm --init -v "$TARGET/debug/detty":/detty:ro \
     -v "$PWD/scripts/live_ssh.sh":/live.sh:ro detty-ssh-test bash /live.sh
 docker build -t detty-terminals scripts/live_terminals   # eight real terminals, too
 docker run --rm --init --cpus 4 --shm-size 256m -v "$TARGET/debug/detty":/detty:ro \
-    -v "$PWD/scripts/live_terminals.sh":/live.sh:ro detty-terminals bash /live.sh
+    -v "$PWD/scripts":/scripts:ro detty-terminals bash /scripts/live_terminals.sh
 ```
 
-`$TARGET` is any folder for the Linux build. The terminals aren't part of CI, because
-their image is large.
+`$TARGET` is any folder for the Linux build.
+
+**Every night** `.github/workflows/terminals.yml` does this, and the same with real
+terminals on macOS and with WSL on Windows. It can be started by hand, too. It isn't part
+of pull requests, because windows of real programs sometimes fail for their own reasons.
+`scripts/check_reports.py` has the right answers. A terminal that didn't start is "not
+tested", and that fails, too. The reports of each run are its artifacts.
 
 **Recorded cases.** `tests/recorded` has reports from real machines, which every pull
 request plays back without the machine. For a new one, copy a file there and fill in

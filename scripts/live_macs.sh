@@ -1,0 +1,61 @@
+#!/bin/bash
+# Live check in real terminals on a Mac: live_macs.sh DETTY FOLDER
+#
+# Only for a machine in CI, because it writes settings of the terminals so that they
+# start with a command and without a question. Each one runs detty directly and in tmux,
+# which write their reports to FOLDER. It doesn't need to read the window.
+set -u
+[ "${GITHUB_ACTIONS:-}" = true ] || { echo "only for CI: it changes settings"; exit 1; }
+detty=$(realpath "$1") && mkdir -p "$2" && out=$(realpath "$2")
+tmux=$(command -v tmux) || { echo "no tmux"; exit 1; }
+commands=$(mktemp -d)
+
+# The command that runs in terminal NAME.
+command_for() {
+    local file="$commands/$1.command"
+    cat > "$file" <<INSIDE
+#!/bin/sh
+cd "$out"
+env | cut -d= -f1 | sort > "$1.variables.txt"
+ps -o pid,ppid,tty,comm > "$1.processes.txt"
+"$detty" --json > "$1.json" 2> "$1.errors.txt"
+"$detty" > "$1.txt" 2>> "$1.errors.txt"
+"$tmux" -L "$1" -f /dev/null new-session "'$detty' --json > '$1-tmux.json'; '$detty' > '$1-tmux.txt'"
+touch "$1.done"
+INSIDE
+    chmod +x "$file"
+    echo "$file"
+}
+
+start_terminal() { open -a Terminal "$1"; }
+
+start_iterm2() {
+    local profiles="$HOME/Library/Application Support/iTerm2/DynamicProfiles"
+    mkdir -p "$profiles"
+    cat > "$profiles/detty.json" <<PROFILE
+{"Profiles": [{"Name": "detty", "Guid": "detty", "Custom Command": "Yes", "Command": "$1"}]}
+PROFILE
+    defaults write com.googlecode.iterm2 "Default Bookmark Guid" detty
+    defaults write com.googlecode.iterm2 SUEnableAutomaticChecks -bool false
+    open -a iTerm
+}
+
+start_ghostty() {
+    mkdir -p "$HOME/.config/ghostty"
+    printf 'command = %s\nauto-update = off\n' "$1" > "$HOME/.config/ghostty/config"
+    open -a Ghostty
+}
+
+start_kitty() { open -n -a kitty --args --config NONE "$1"; }
+
+start_wezterm() { open -n -a WezTerm --args --config check_for_updates=false start -- "$1"; }
+
+for one in terminal:Utilities/Terminal iterm2:iTerm ghostty:Ghostty kitty:kitty wezterm:WezTerm; do
+    name=${one%%:*} app=/Applications/${one#*:}.app
+    [ "$name" = terminal ] && app=/System$app
+    echo "== $name"
+    defaults read "$app/Contents/Info" CFBundleShortVersionString > "$out/$name.version"
+    "start_$name" "$(command_for "$name")"
+    for _ in $(seq 40); do [ -e "$out/$name.done" ] && break; sleep 1; done
+    [ -e "$out/$name.done" ] || screencapture -x "$out/$name.png"
+done
