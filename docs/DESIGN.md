@@ -7,7 +7,7 @@ answer comes with its evidence and with how certain it is.
 The background is in [`research/`](research/): [terminals](research/terminals.md),
 [local or remote](research/remote.md) and [Rex](research/rex.md).
 
-Status on 2026-12-24: steps 1 and 2 of the [order of work](#order-of-work) are
+Status on 2026-12-24: steps 1 to 3 of the [order of work](#order-of-work) are
 built. The rest is the plan.
 
 ## Three rules
@@ -31,7 +31,7 @@ let detector = Detector::new();
 let mut report = detector.detect();
 
 // Questions to the terminal, before the event loop starts. One deadline for all.
-let typed = detector.ask_terminal(&mut report, Duration::from_millis(100))?;
+let typed = detector.ask_terminal(&mut report, Duration::from_millis(100)).typed;
 editor.handle_input(&typed); // whatever the user typed meanwhile
 
 let clipboard = match report.locality.value() {
@@ -239,28 +239,40 @@ pixels, its own default, through the kernel as if it had been measured.
 
 ## Questions to the terminal
 
-- One write with all questions, and DA1 last. When DA1 answers, a silent question
-  is unsupported or unknown depending on what its protocol defines. When the
-  deadline passes first, everything still open is unknown.
-- **The engine has no input, output or clock.** It gives the bytes to write and
-  takes the bytes read. `ask_terminal` is a small loop around it.
-- **Only awaited replies are taken out.** Everything else passes through in order,
-  including incomplete sequences when the probe finishes. Pasted text is never
-  searched for replies.
-- **Late replies:** after the deadline, an application can keep feeding the probe
-  so that a slow reply over ssh doesn't arrive as keystrokes.
-- **Strict parser:** exact shapes, length limits, and only printable text kept
-  from names and versions. Replies can be written by an attacker.
-- Nothing is sent when `TERM` is `dumb` or missing, or when there is no terminal.
-- Entering raw mode uses `TCSADRAIN`, never `TCSAFLUSH`, which discards what the
-  user typed.
-- **Through tmux** a second round can ask the outer terminal, only if the user has
+- One write with all questions, and DA1 last. Terminals answer in order, so the
+  reply to DA1 ends the wait. It only takes the whole limit if the terminal is
+  silent. Research names one possible exception, Alacritty: a reply that comes after
+  DA1 would be missed and look like typed text. To be checked live.
+- **Four reactions:** confirmed, refused (both certain), silent although it answered
+  later questions ("no", likely), and outstanding ("not in time").
+- **The engine has no input, output or clock** (`Probe`). `ask_terminal` is a small
+  loop around it, and the way for programs like `red`.
+- **Only exact replies to our questions are taken out.** Everything else passes
+  through in order, including incomplete sequences at the end. Pasted text is never
+  searched for replies. A second reply to the same question is removed, and the
+  first counts.
+- **Late replies:** `Asked::outstanding` lists what can still arrive.
+- **Failures cost no typed byte:** `Asked::failure` stands next to `Asked::typed`,
+  and doesn't replace it.
+- **Strict parser:** exact shapes, length limits, and only printable text kept from
+  names and versions. Replies can be written by an attacker. But strict about what
+  real terminals send: kitty ends DA1 with an empty number (`?62;c`).
+- **A multiplexer answers for itself.** tmux tells a cell of 16x32 when it doesn't
+  know, and Sixel whenever it was built with it, so both are only hints there.
+- 24-bit color is asked with XTGETTCAP (`RGB`, `Tc`). Only "yes" counts.
+- Nothing is sent when `TERM` is `dumb` or missing, without a terminal, from the
+  background, or to Apple Terminal and the Linux console, which may show some of the
+  questions as text (to be checked live).
+- Line editing and echo are turned off with `TCSADRAIN`, never `TCSAFLUSH`, which
+  discards what the user typed, and put back afterwards. Already raw stays raw.
+  Ctrl+C still works, but a program that dies from it meanwhile can't put them back.
+- `select`, not `poll`: macOS doesn't support `poll` on `/dev/tty`.
+- **Through tmux** (not built yet) a second round can ask the outer terminal, only if the user has
   already set `allow-passthrough`. We never turn it on.
-- **Shared memory** (Kitty `t=s`) proves that the terminal shares this machine's
-  memory. It is off unless asked for, because it creates an object on the system.
+- **Shared memory** (Kitty `t=s`, not built yet) proves that the terminal shares this machine's
+  memory. It will be off unless asked for, because it creates an object on the system.
 
-First set of questions: XTVERSION, Kitty images, Kitty keyboard, cell size
-(`CSI 16 t`), modes 2026 and 2031, colors, and DA1 (which also announces Sixel).
+Colors of the theme, modes 2031 and links aren't asked yet.
 
 ## Detecting again
 
@@ -394,7 +406,7 @@ Each step is one pull request, and usable by itself.
 1. **Passive part** (built): facts and evidence, host, environment, process tree,
    overrides, `FakeSystem`, the `detty` command with `--json`.
 2. **Asking multiplexers** (built): tmux and Rex, inside each other too.
-3. **The probe engine** and its recorded replies, then `ask_terminal`.
+3. **The probe engine** and `ask_terminal` (built).
 4. **Quirks** and combining all layers into `capabilities`.
 5. **Trying it in `red`**, in its own repository, by the session that works on it.
 6. **Detecting again.** `red` allows one client at a time and asks once per attach,

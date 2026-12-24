@@ -25,6 +25,8 @@ pub struct Report {
     pub locality: Fact<Overall>,
     /// What this program can use here.
     pub capabilities: Capabilities,
+    /// Whether `TERM` is missing or `dumb`, so that nothing may be asked.
+    pub(crate) dumb: bool,
 }
 
 /// Where this program runs.

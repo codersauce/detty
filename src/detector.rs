@@ -10,16 +10,18 @@ use crate::{
     },
     host,
     multiplexers::Asker,
+    probe::{Asked, Probe},
     report::{Capabilities, CellSize, Overall, Report},
     screens::{self, Explorer},
-    system::{RealSystem, System, WindowSize},
+    system::{RealSystem, System, WindowSize, tty::Tty},
     viewpoint::Viewpoint,
 };
 
 /// The variable with which a user overrides the answer about locality.
 const LOCALITY_VARIABLE: &str = "DETTY_LOCALITY";
 
-const NOT_BUILT: &str = "asking the terminal isn't built yet";
+const NOT_ASKED: &str = "the terminal wasn't asked";
+const NOT_BUILT: &str = "this isn't built yet";
 
 /// The time that tmux and Rex get, each, for all questions together. Usually they
 /// need less than a tenth of it, but a busy machine can take most of it.
@@ -27,7 +29,8 @@ const DEFAULT_ASKING_LIMIT: Duration = Duration::from_secs(1);
 
 /// Finds out where this program runs and what shows it.
 ///
-/// Nothing here writes to the terminal or changes a setting.
+/// Only [`ask_terminal`](Self::ask_terminal) writes to the terminal, and nothing
+/// changes a setting for longer than that.
 #[derive(Debug, Clone)]
 pub struct Detector<S = RealSystem> {
     system: S,
@@ -46,6 +49,37 @@ impl Detector {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+}
+
+impl Detector {
+    /// Asks the terminal and adds its answers to the report. This is the only call
+    /// that writes to the terminal.
+    ///
+    /// It returns as soon as the last reply is there, or when `limit` is over. Call
+    /// it before anything else reads the input, and handle [`Asked::typed`] as if
+    /// it had been typed afterwards. If [`Asked::outstanding`] isn't empty, a reply
+    /// can still arrive and look like typed text.
+    ///
+    /// Without a terminal, in the background, or with a terminal that would show
+    /// the questions as text, nothing is written and nothing is asked.
+    /// If reading or writing fails, [`Asked::failure`] says so.
+    pub fn ask_terminal(&self, report: &mut Report, limit: Duration) -> Asked {
+        let mut probe = Probe::new(report);
+        if probe.questions().is_empty() {
+            return probe.finish(report);
+        }
+        let tty = match Tty::open() {
+            Ok(tty) => tty,
+            Err(why) => return Probe::skipping(why).finish(report),
+        };
+        let mut typed = Vec::new();
+        let result = tty.converse(&mut probe, limit, &mut typed);
+        let mut asked = probe.finish(report);
+        typed.append(&mut asked.typed);
+        asked.typed = typed;
+        asked.failure = result.err().map(|error| error.kind());
+        asked
     }
 }
 
@@ -118,6 +152,10 @@ impl<S: System> Detector<S> {
             screens: surroundings.screens,
             locality,
             capabilities,
+            dumb: self
+                .system
+                .variable("TERM")
+                .is_none_or(|term| term.is_empty() || term == "dumb"),
         }
     }
 
@@ -152,13 +190,13 @@ impl<S: System> Detector<S> {
             colors: colors.decide("no variable tells the number of colors"),
             cell: cell(&window, in_multiplexer),
             window,
-            kitty_graphics: Fact::not_asked(NOT_BUILT),
+            kitty_graphics: Fact::not_asked(NOT_ASKED),
             kitty_placeholders: Fact::not_asked(NOT_BUILT),
             iterm2_images: Fact::not_asked(NOT_BUILT),
-            sixel: Fact::not_asked(NOT_BUILT),
-            kitty_keyboard: Fact::not_asked(NOT_BUILT),
+            sixel: Fact::not_asked(NOT_ASKED),
+            kitty_keyboard: Fact::not_asked(NOT_ASKED),
             hyperlinks: Fact::not_asked(NOT_BUILT),
-            synchronized_output: Fact::not_asked(NOT_BUILT),
+            synchronized_output: Fact::not_asked(NOT_ASKED),
         }
     }
 

@@ -32,6 +32,8 @@ def ask(name,label):
     r=json.load(open(out)); s=r["screens"]
     v=lambda f:f.get("value",f["answer"]+": "+f.get("why",""))
     print(f"[{label}] inside",[v(m["kind"])+" "+v(m["version"]) for m in r["inside"]],"| overall",v(r["locality"]))
+    can = r["capabilities"]
+    print("   tmux says:", {k: v(can[k]) for k in ("kitty_graphics", "kitty_keyboard", "cell", "sixel", "synchronized_output")})
     if "value" not in s: print("   screens",v(s)); return
     print("   screens",len(s["value"]))
     for x in s["value"]:

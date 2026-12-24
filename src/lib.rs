@@ -17,8 +17,8 @@
 //! remote desktop or a browser, it still counts as local.
 //!
 //! This version looks at the environment, the process tree and the operating
-//! system, and asks tmux and Rex who is attached. It doesn't ask the terminal
-//! yet, and says so: those answers are [`Answer::NotAsked`].
+//! system, and asks tmux and Rex who is attached. [`Detector::ask_terminal`] asks
+//! the terminal what it can do. What nobody was asked is [`Answer::NotAsked`].
 
 mod ancestry;
 mod detector;
@@ -31,6 +31,7 @@ mod layers;
 mod locality;
 mod multiplexers;
 mod private;
+mod probe;
 mod programs;
 mod report;
 mod screens;
@@ -40,6 +41,7 @@ mod viewpoint;
 pub use detector::Detector;
 pub use fact::{Answer, Certainty, Evidence, Fact, Source, Stance};
 pub use private::Private;
+pub use probe::{Asked, Probe, Question, Reaction};
 pub use report::{
     Capabilities, CellSize, Colors, Connection, Container, Host, Layer, Locality, Machine,
     Multiplexer, MultiplexerKind, Overall, Report, Screen, Support, Terminal, TerminalKind,
