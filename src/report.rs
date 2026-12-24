@@ -99,7 +99,8 @@ impl fmt::Display for Machine {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Screen {
-    /// The way from this program, or from its last multiplexer, to the terminal.
+    /// The way from this program, or from the first multiplexer around it, to the
+    /// terminal. It ends early at a multiplexer that doesn't tell who is attached.
     pub path: Vec<Layer>,
     /// Whether the terminal is on this machine.
     pub locality: Fact<Locality>,
@@ -137,6 +138,8 @@ pub struct Connection {
     pub transport: Fact<Transport>,
     /// The address at the other end. That may be a hop, not the last machine.
     pub peer: Fact<Private<IpAddr>>,
+    /// The name of the machine at the other end.
+    pub peer_name: Fact<Private<String>>,
 }
 
 /// The terminal that draws the screen.
@@ -312,6 +315,9 @@ named! {
         EternalTerminal => "Eternal Terminal",
         Browser => "a browser",
         Codespaces => "GitHub Codespaces",
+        Tailscale => "Tailscale",
+        Tcp => "TCP",
+        Pairing => "a paired device",
     }
 }
 
@@ -332,6 +338,7 @@ named! {
         LinuxConsole => "Linux console",
         Mintty => "mintty",
         Mlterm => "mlterm",
+        Rex => "Rex app",
         Rio => "Rio",
         St => "st",
         Urxvt => "rxvt-unicode",

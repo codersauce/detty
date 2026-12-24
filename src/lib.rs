@@ -17,20 +17,25 @@
 //! remote desktop or a browser, it still counts as local.
 //!
 //! This version looks at the environment, the process tree and the operating
-//! system. It doesn't ask multiplexers or the terminal yet, and says so: those
-//! answers are [`Answer::NotAsked`].
+//! system, and asks tmux and Rex who is attached. It doesn't ask the terminal
+//! yet, and says so: those answers are [`Answer::NotAsked`].
 
 mod ancestry;
 mod detector;
 mod environment;
 mod fact;
 mod host;
+mod identity;
 pub mod json;
+mod layers;
+mod locality;
+mod multiplexers;
 mod private;
 mod programs;
 mod report;
 mod screens;
 pub mod system;
+mod viewpoint;
 
 pub use detector::Detector;
 pub use fact::{Answer, Certainty, Evidence, Fact, Source, Stance};

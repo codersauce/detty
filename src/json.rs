@@ -79,6 +79,7 @@ fn layer(layer: &Layer, privacy: Privacy) -> Value {
             "layer": "connection",
             "transport": text(&connection.transport),
             "peer": fact(&connection.peer, |peer| privacy.show(peer).into()),
+            "peer_name": fact(&connection.peer_name, |name| privacy.show(name).into()),
         }),
         Layer::Terminal(terminal) => json!({
             "layer": "terminal",

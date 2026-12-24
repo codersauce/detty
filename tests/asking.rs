@@ -1,0 +1,294 @@
+//! Whole situations where tmux or Rex is asked. All names, addresses and IDs are
+//! invented; the addresses come from the ranges reserved for documentation.
+
+use detty::{
+    Answer, Certainty, Detector, Layer, Locality, MultiplexerKind, Overall, Report, Screen,
+    TerminalKind,
+    json::{self, Privacy},
+    system::{CommandError, FakeSystem},
+};
+
+const SERVER: u32 = 900;
+const SOCKET: &str = "/tmp/tmux-1000/default";
+
+/// This program in pane %1 of a tmux server with the given clients.
+fn in_tmux(clients: &str) -> FakeSystem {
+    let answer = format!("pane|900|%1|999|$0|3.7c\n{clients}");
+    program_in_tmux().command(&["tmux", SOCKET, "list-clients"], Ok(&answer))
+}
+
+fn program_in_tmux() -> FakeSystem {
+    FakeSystem::linux()
+        .processes(FakeSystem::PROCESS_ID, &["program", "zsh"])
+        .processes(SERVER, &["tmux: server"])
+        .process(process(FakeSystem::PROCESS_ID - 1, SERVER, "zsh"))
+        .variable("TMUX", &format!("{SOCKET},{SERVER},0"))
+        .variable("TMUX_PANE", "%1")
+}
+
+fn process(id: u32, parent: u32, name: &str) -> detty::system::Process {
+    detty::system::Process {
+        id,
+        parent,
+        name: name.into(),
+        executable: None,
+    }
+}
+
+fn client(process: u32, identity: &str) -> String {
+    format!("client|{process}|$0|/dev/pts/{process}|xterm-256color|{identity}\n")
+}
+
+/// A tmux client in block `block` of a Rex server.
+fn client_in_rex(system: FakeSystem, id: u32, block: &str) -> FakeSystem {
+    system
+        .processes(id, &["tmux: client", "fish", "rex"])
+        .process_variable(id, "REX_SERVER", "unix:///run/rex.sock")
+        .process_variable(id, "REX_BLOCK", block)
+}
+
+/// Rex with one app on this machine, which is process 70.
+fn with_rex(system: FakeSystem) -> FakeSystem {
+    let clients = r#"{"clients": [
+        {"principal": {"kind": "peer", "transport": "unix", "pid": 70},
+         "info": {"kind": "app", "name": "Rex.app", "version": "1.0.2"}},
+        {"principal": {"kind": "peer", "transport": "unix", "pid": 70}},
+        {"principal": {"kind": "peer", "transport": "unix", "pid": 71}, "info": {"kind": "cli"}}
+    ]}"#;
+    let block = r#"{"session_id": "s1", "block": {"host_id": "h1"}}"#;
+    let server = r#"{"host_id": "h1", "rex_version": "1.0.2"}"#;
+    system
+        .processes(70, &["Rex"])
+        .command(&["rex", "block", "inspect"], Ok(block))
+        .command(&["rex", "client", "ls", "s1"], Ok(clients))
+        .command(&["rex", "whoami"], Ok(server))
+}
+
+fn detect(system: FakeSystem) -> Report {
+    Detector::with_system(system).detect()
+}
+
+fn screens(report: &Report) -> &[Screen] {
+    report.screens.value().expect("known screens")
+}
+
+/// The path in words, such as `["tmux", "Ghostty"]`.
+fn path(screen: &Screen) -> Vec<String> {
+    let name = |known: Option<String>| known.unwrap_or_else(|| "?".into());
+    screen
+        .path
+        .iter()
+        .map(|layer| match layer {
+            Layer::Multiplexer(one) => name(one.kind.value().map(ToString::to_string)),
+            Layer::Connection(one) => name(one.transport.value().map(ToString::to_string)),
+            Layer::Terminal(one) => name(one.kind.value().map(ToString::to_string)),
+            _ => "?".into(),
+        })
+        .collect()
+}
+
+#[test]
+fn two_people_on_one_session_are_mixed() {
+    let clients = client(501, "ghostty 1.3.0") + &client(601, "kitty(0.45.0)");
+    let system = in_tmux(&clients)
+        .processes(501, &["tmux: client", "fish", "ghostty"])
+        .processes(601, &["tmux: client", "bash", "sshd-session"])
+        .process_variable(601, "SSH_CONNECTION", "192.0.2.7 50000 198.51.100.1 22");
+    let report = detect(system);
+
+    assert_eq!(report.inside.len(), 1);
+    let version = &report.inside[0].version;
+    assert_eq!(version.value().map(String::as_str), Some("3.7c"));
+    assert_eq!(version.certainty(), Some(Certainty::Certain));
+
+    let [local, remote] = screens(&report) else {
+        panic!("two screens");
+    };
+    assert_eq!(path(local), ["Ghostty"]);
+    assert_eq!(local.locality.value(), Some(&Locality::Local));
+    // tmux asked the terminal, so its name is known across ssh.
+    assert_eq!(path(remote), ["ssh", "kitty"]);
+    assert_eq!(remote.locality.value(), Some(&Locality::Remote));
+    assert_eq!(report.locality.value(), Some(&Overall::Mixed));
+
+    let hidden = json::report(&report, Privacy::Hide).to_string();
+    assert!(!hidden.contains("192.0.2.7"));
+}
+
+#[test]
+fn old_variables_of_the_pane_do_not_matter() {
+    let system = in_tmux(&client(501, ""))
+        .processes(501, &["tmux: client", "ghostty"])
+        .variable("SSH_CONNECTION", "192.0.2.7 50000 198.51.100.1 22");
+    assert_eq!(detect(system).locality.value(), Some(&Overall::Local));
+}
+
+#[test]
+fn a_detached_session_has_no_screens() {
+    let report = detect(in_tmux(""));
+    assert_eq!(screens(&report), []);
+    // Nobody is attached, which is neither local nor remote.
+    assert!(matches!(report.locality.answer(), Answer::Unknown { .. }));
+}
+
+#[test]
+fn tmux_inside_rex_leads_to_the_app() {
+    let system = client_in_rex(with_rex(in_tmux(&client(501, "rex 1.0.2"))), 501, "b1");
+    let report = detect(system.clone());
+    let [screen] = screens(&report) else {
+        panic!("one screen, although the app has two connections");
+    };
+    assert_eq!(path(screen), ["Rex", "Rex app"]);
+    assert_eq!(screen.locality.value(), Some(&Locality::Local));
+    assert_eq!(screen.locality.certainty(), Some(Certainty::Certain));
+    assert_eq!(screen.shares_files.value(), Some(&true));
+
+    let calls = system.calls().list();
+    assert_eq!(calls.len(), 4, "{calls:#?}");
+    let of_rex = calls.iter().filter(|call| call.starts_with("rex "));
+    assert!(of_rex.clone().count() == 3);
+    for call in of_rex {
+        assert!(call.contains("--autostart=false"), "{call}");
+    }
+}
+
+#[test]
+fn a_multiplexer_that_hangs_costs_its_time_once() {
+    let clients = client(501, "") + &client(601, "") + &client(701, "");
+    let mut system = in_tmux(&clients).command(&["rex"], Err(CommandError::TimedOut));
+    for (id, block) in [(501, "b1"), (601, "b2"), (701, "b3")] {
+        system = client_in_rex(system, id, block);
+    }
+    let report = detect(system.clone());
+    let calls = system.calls().list();
+    let to_rex = calls.iter().filter(|call| call.starts_with("rex ")).count();
+    assert_eq!(to_rex, 1, "{calls:#?}");
+
+    // The people are there; only what they look at is unknown.
+    assert_eq!(screens(&report).len(), 3);
+    for screen in screens(&report) {
+        assert_eq!(path(screen), ["Rex"]);
+        assert_eq!(screen.locality.value(), None);
+    }
+    assert_eq!(report.locality.value(), None);
+}
+
+#[test]
+fn no_answer_is_unknown_and_not_an_empty_list() {
+    for error in [
+        CommandError::NotFound,
+        CommandError::TimedOut,
+        CommandError::Failed,
+    ] {
+        let report = detect(program_in_tmux().command(&["tmux"], Err(error)));
+        assert_eq!(
+            report.inside[0].kind.value(),
+            Some(&MultiplexerKind::Tmux),
+            "{error:?}"
+        );
+        assert!(matches!(report.screens.answer(), Answer::Unknown { .. }));
+        assert_eq!(report.locality.value(), None);
+    }
+}
+
+#[test]
+fn sudo_removes_the_variables_but_the_shell_still_has_them() {
+    let shell = FakeSystem::PROCESS_ID - 1;
+    let system = FakeSystem::linux()
+        .processes(SERVER, &["tmux: server"])
+        .process(process(FakeSystem::PROCESS_ID, shell, "program"))
+        .process(process(shell, SERVER, "zsh"))
+        .process_variable(shell, "TMUX", &format!("{SOCKET},{SERVER},0"))
+        .process_variable(shell, "TMUX_PANE", "%1")
+        .command(&["tmux", SOCKET], Ok("pane|900|%1|999|$0|3.7c\n"));
+    assert_eq!(screens(&detect(system)), []);
+}
+
+#[test]
+fn a_variable_of_another_server_is_not_used() {
+    let other = in_tmux("").variable("TMUX", "/tmp/other,77,0");
+    let report = detect(other.clone());
+    assert_eq!(report.screens.value(), None);
+    assert!(other.calls().list().is_empty());
+
+    // The right server can still be found through its command line.
+    let known = other.process_arguments(SERVER, &["tmux", "new"]);
+    assert_eq!(screens(&detect(known)), []);
+}
+
+#[test]
+fn a_process_that_is_not_the_client_is_ignored() {
+    // As in a container, where the ID of the client means something else.
+    let system = in_tmux(&client(501, "ghostty 1.3.0"))
+        .processes(501, &["cron", "sshd"])
+        .process_variable(501, "SSH_CONNECTION", "192.0.2.7 50000 198.51.100.1 22");
+    let report = detect(system);
+    let [screen] = screens(&report) else {
+        panic!("one screen");
+    };
+    assert_eq!(path(screen), ["Ghostty"]);
+    assert_eq!(screen.locality.value(), None);
+}
+
+#[test]
+fn a_client_in_a_multiplexer_that_does_not_tell_is_unknown() {
+    let system = in_tmux(&client(501, "")).processes(501, &["tmux: client", "sh", "zellij"]);
+    let report = detect(system);
+    assert_eq!(path(&screens(&report)[0]), ["Zellij"]);
+    assert_eq!(report.locality.value(), None);
+}
+
+#[test]
+fn tmux_in_tmux_is_followed_and_a_loop_ends() {
+    let outer = 800;
+    let system = in_tmux(&client(501, "tmux 3.7c"))
+        .processes(outer, &["tmux: server"])
+        .processes(501, &["tmux: client"])
+        .process(process(501, outer, "tmux: client"))
+        .process_variable(501, "TMUX", "/tmp/outer,800,4")
+        .process_variable(501, "TMUX_PANE", "%9")
+        .processes(301, &["tmux: client", "foot"]);
+    let nested = system.clone().command(
+        &["tmux", "/tmp/outer"],
+        Ok("pane|800|%9|501|$4|3.6\nclient|301|$4|/dev/pts/3|foot|foot(1.25.0)\n"),
+    );
+    let report = detect(nested);
+    assert_eq!(path(&screens(&report)[0]), ["tmux", "foot"]);
+    assert_eq!(report.locality.value(), Some(&Overall::Local));
+
+    // Two servers that seem to show each other.
+    let looping = system.command(
+        &["tmux", "/tmp/outer"],
+        Ok("pane|800|%9|501|$4|3.6\nclient|501|$4|/dev/pts/3|tmux|\n"),
+    );
+    assert_eq!(detect(looping).locality.value(), None);
+}
+
+#[test]
+fn asking_can_be_turned_off() {
+    let system = in_tmux(&client(501, ""));
+    let report = Detector::with_system(system.clone())
+        .ask_multiplexers(None)
+        .detect();
+    assert!(matches!(report.screens.answer(), Answer::NotAsked { .. }));
+    assert!(system.calls().list().is_empty());
+}
+
+#[test]
+fn a_program_directly_in_rex_is_shown_by_its_app() {
+    let system = with_rex(
+        FakeSystem::mac()
+            .parents(&["fish", "rex"])
+            .variable("REX_SERVER", "unix:///run/rex.sock")
+            .variable("REX_BLOCK", "b1"),
+    );
+    let report = detect(system);
+    let [screen] = screens(&report) else {
+        panic!("one screen");
+    };
+    let Some(Layer::Terminal(terminal)) = screen.path.last() else {
+        panic!("the path must end at a terminal");
+    };
+    assert_eq!(terminal.kind.value(), Some(&TerminalKind::Rex));
+    assert_eq!(report.locality.value(), Some(&Overall::Local));
+}

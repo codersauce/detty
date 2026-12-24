@@ -1,6 +1,8 @@
 //! Everything detection reads from the outside goes through [`System`], so a
 //! test can describe a machine instead of depending on the one it runs on.
 
+use std::time::Duration;
+
 mod fake;
 #[allow(unsafe_code)]
 mod native;
@@ -29,8 +31,19 @@ pub struct Process {
     pub parent: u32,
     /// The name the kernel reports. It may be cut off, and a program can change it.
     pub name: String,
-    /// The file name of the executable, without folders, if it can be read.
+    /// The path of the executable, if it can be read.
     pub executable: Option<String>,
+}
+
+/// Why a command gave no answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommandError {
+    /// There is no such program.
+    NotFound,
+    /// It didn't finish in time and was stopped.
+    TimedOut,
+    /// It failed, or its output was too long.
+    Failed,
 }
 
 /// The size of the terminal window, as the kernel knows it.
@@ -56,6 +69,24 @@ pub trait System {
     fn process_id(&self) -> u32;
     /// An entry of the process table, if it exists and may be read.
     fn process(&self, id: u32) -> Option<Process>;
+    /// An environment variable of another process, if it may be read.
+    fn process_variable(&self, id: u32, name: &str) -> Option<String>;
+    /// The command line of another process, with its name first.
+    fn process_arguments(&self, id: u32) -> Option<Vec<String>>;
+    /// The ID of the user that runs this program.
+    fn user_id(&self) -> u32;
+    /// Runs a program without input and returns what it prints. It is stopped
+    /// when the time is over.
+    ///
+    /// # Errors
+    ///
+    /// If the program can't be started, fails, or takes too long.
+    fn run(
+        &self,
+        program: &str,
+        arguments: &[&str],
+        limit: Duration,
+    ) -> Result<String, CommandError>;
     /// The start of a small text file, such as those in `/proc`.
     fn read_file(&self, path: &str) -> Option<String>;
     /// The target of a symbolic link.

@@ -7,8 +7,8 @@ Every answer comes with its evidence and with how certain it is. Missing evidenc
 never means "local".
 
 Early work, not released. macOS and Linux. This version looks at the environment,
-the process tree and the operating system; it doesn't ask tmux, Rex or the terminal
-yet, and says "not asked" where that matters. The [design](docs/DESIGN.md) has the
+the process tree and the operating system, and asks tmux and Rex who is attached. It
+doesn't ask the terminal yet, and says "not asked" where that matters. The [design](docs/DESIGN.md) has the
 plan.
 
 ## The command
@@ -19,7 +19,7 @@ cargo run -- --json
 ```
 
 Host names and addresses are hidden, so the output can go into a bug report.
-`--show-private` shows them.
+`--show-private` shows them. `--no-asking` doesn't start `tmux` or `rex`.
 
 ## The library
 

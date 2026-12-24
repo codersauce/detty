@@ -22,13 +22,16 @@ pub(crate) struct Recognised {
     pub(crate) certainty: Certainty,
     /// The name from our table, so output never repeats an unknown name.
     pub(crate) name: &'static str,
+    /// The process that was recognised.
+    pub(crate) process: u32,
 }
 
 /// Names that must match completely.
-const PROGRAMS: &[(&str, Role, Certainty)] = &[
+const PROGRAMS: &[Entry] = &[
     ("tmux", Role::Multiplexer(Mux::Tmux), Certain),
     // On Linux, tmux renames its processes.
     ("tmux: server", Role::Multiplexer(Mux::Tmux), Certain),
+    ("tmux: client", Role::Multiplexer(Mux::Tmux), Certain),
     ("screen", Role::Multiplexer(Mux::Screen), Certain),
     ("zellij", Role::Multiplexer(Mux::Zellij), Certain),
     ("herdr", Role::Multiplexer(Mux::Herdr), Certain),
@@ -67,6 +70,8 @@ const PROGRAMS: &[(&str, Role, Certainty)] = &[
     ("kitty", Role::Terminal(Term::Kitty), Certain),
     ("konsole", Role::Terminal(Term::Konsole), Certain),
     ("mlterm", Role::Terminal(Term::Mlterm), Certain),
+    // The app. Its server and command are `rex`.
+    ("Rex", Role::Terminal(Term::Rex), Certain),
     ("rio", Role::Terminal(Term::Rio), Likely),
     ("st", Role::Terminal(Term::St), Likely),
     ("urxvt", Role::Terminal(Term::Urxvt), Certain),
@@ -84,7 +89,7 @@ const PROGRAMS: &[(&str, Role, Certainty)] = &[
 ];
 
 /// Names that continue in different ways.
-const PREFIXES: &[(&str, Role, Certainty)] = &[
+const PREFIXES: &[Entry] = &[
     // iTerm2 starts shells from a helper that has its version in the name.
     ("iTermServer", Role::Terminal(Term::ITerm2), Certain),
     // "Code Helper (Plugin)" and similar.
@@ -99,27 +104,30 @@ pub(crate) fn recognise(process: &Process) -> Option<Recognised> {
     process
         .executable
         .as_deref()
+        .and_then(|path| path.rsplit('/').next())
         .and_then(|name| lookup(name, false))
         .or_else(|| lookup(&process.name, true))
+        .map(|(name, role, certainty)| Recognised {
+            role: *role,
+            certainty: *certainty,
+            name,
+            process: process.id,
+        })
 }
 
-fn lookup(name: &str, may_be_cut: bool) -> Option<Recognised> {
+type Entry = (&'static str, Role, Certainty);
+
+fn lookup(name: &str, may_be_cut: bool) -> Option<&'static Entry> {
     let name = unwrapped(name);
     let cut = may_be_cut && name.len() >= SHORTEST_CUT;
     let exact = PROGRAMS
         .iter()
         .find(|(known, ..)| *known == name || (cut && known.starts_with(name)));
-    exact
-        .or_else(|| {
-            PREFIXES
-                .iter()
-                .find(|(prefix, ..)| name.starts_with(prefix))
-        })
-        .map(|(name, role, certainty)| Recognised {
-            role: *role,
-            certainty: *certainty,
-            name,
-        })
+    exact.or_else(|| {
+        PREFIXES
+            .iter()
+            .find(|(prefix, ..)| name.starts_with(prefix))
+    })
 }
 
 /// Nix starts programs through a wrapper and renames the original
@@ -166,7 +174,7 @@ mod tests {
             Some(Role::Multiplexer(Mux::Tmux))
         );
         assert_eq!(
-            role("dropbear", Some("dropbearmulti")),
+            role("dropbear", Some("/usr/sbin/dropbearmulti")),
             Some(Role::Connection(Transport::Ssh))
         );
         assert_eq!(

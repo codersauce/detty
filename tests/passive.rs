@@ -1,4 +1,4 @@
-//! Whole situations, as a program would meet them. All names and addresses are
+//! Whole situations without asking a multiplexer. All names and addresses are
 //! invented; the addresses come from the ranges reserved for documentation.
 
 use detty::{
@@ -11,7 +11,9 @@ use detty::{
 const REMOTE_LOGIN: &str = "192.0.2.7 50000 198.51.100.1 22";
 
 fn detect(system: FakeSystem) -> Report {
-    Detector::with_system(system).detect()
+    Detector::with_system(system)
+        .ask_multiplexers(None)
+        .detect()
 }
 
 fn only_screen(report: &Report) -> &Screen {

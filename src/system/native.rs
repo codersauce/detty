@@ -1,11 +1,22 @@
 //! The real machine. The only module with `unsafe` code.
 
-use std::{fs, io::Read};
+use std::{
+    fs,
+    io::{ErrorKind, Read},
+    os::fd::AsRawFd,
+    process::{Child, Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
 
-use super::{Platform, Process, System, WindowSize};
+use super::{CommandError, Platform, Process, System, WindowSize};
 
 /// Files that detection reads are tiny; anything longer is cut off here.
 const MAX_FILE_BYTES: u64 = 64 * 1024;
+/// Rex describes a block, with its whole interface, in about 100 KB.
+const MAX_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
+/// How often we look whether a program that closed its output has ended.
+const EXIT_CHECK: Duration = Duration::from_millis(1);
 
 /// The machine this program runs on.
 #[derive(Debug, Clone, Copy, Default)]
@@ -32,6 +43,49 @@ impl System for RealSystem {
 
     fn process(&self, id: u32) -> Option<Process> {
         processes::read(id)
+    }
+
+    fn process_variable(&self, id: u32, name: &str) -> Option<String> {
+        let environment = processes::environment(id)?;
+        environment.split(|byte| *byte == 0).find_map(|entry| {
+            let value = entry.strip_prefix(name.as_bytes())?.strip_prefix(b"=")?;
+            Some(String::from_utf8_lossy(value).into_owned())
+        })
+    }
+
+    fn process_arguments(&self, id: u32) -> Option<Vec<String>> {
+        processes::arguments(id)
+    }
+
+    fn user_id(&self) -> u32 {
+        // SAFETY: this call has no arguments and can't fail.
+        unsafe { libc::getuid() }
+    }
+
+    fn run(
+        &self,
+        program: &str,
+        arguments: &[&str],
+        limit: Duration,
+    ) -> Result<String, CommandError> {
+        let deadline = Instant::now() + limit;
+        let mut child = Command::new(program)
+            .args(arguments)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|error| match error.kind() {
+                ErrorKind::NotFound => CommandError::NotFound,
+                _ => CommandError::Failed,
+            })?;
+        let output = finish(&mut child, deadline);
+        if output.is_err() {
+            // Our own child: stop it and collect it, so that no zombie stays.
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        output
     }
 
     fn read_file(&self, path: &str) -> Option<String> {
@@ -111,6 +165,58 @@ fn window_size_of(descriptor: libc::c_int) -> Option<WindowSize> {
     })
 }
 
+/// Reads all output and waits for the end, both before the deadline.
+fn finish(child: &mut Child, deadline: Instant) -> Result<String, CommandError> {
+    let mut pipe = child.stdout.take().ok_or(CommandError::Failed)?;
+    let mut output = Vec::new();
+    let mut part = vec![0; 64 * 1024];
+    loop {
+        wait_until_readable(pipe.as_raw_fd(), deadline)?;
+        match pipe.read(&mut part) {
+            Ok(0) => break,
+            Ok(length) => output.extend_from_slice(&part[..length]),
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(_) => return Err(CommandError::Failed),
+        }
+        if output.len() > MAX_OUTPUT_BYTES {
+            return Err(CommandError::Failed);
+        }
+    }
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => {
+                return Ok(String::from_utf8_lossy(&output).into_owned());
+            }
+            Ok(None) if Instant::now() < deadline => thread::sleep(EXIT_CHECK),
+            Ok(None) => return Err(CommandError::TimedOut),
+            Ok(Some(_)) | Err(_) => return Err(CommandError::Failed),
+        }
+    }
+}
+
+fn wait_until_readable(descriptor: libc::c_int, deadline: Instant) -> Result<(), CommandError> {
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(CommandError::TimedOut);
+        }
+        let mut poll = libc::pollfd {
+            fd: descriptor,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // Rounded up, so that a short rest doesn't become a busy loop.
+        let milliseconds = libc::c_int::try_from(remaining.as_millis() + 1).unwrap_or(1000);
+        // SAFETY: `poll` is one valid entry, and the count says so.
+        match unsafe { libc::poll(&raw mut poll, 1, milliseconds) } {
+            0 => {}
+            1.. => return Ok(()),
+            _ if std::io::Error::last_os_error().kind() == ErrorKind::Interrupted => {}
+            _ => return Err(CommandError::Failed),
+        }
+    }
+}
+
 fn text_until_nul(bytes: &[u8]) -> String {
     let end = bytes
         .iter()
@@ -119,15 +225,39 @@ fn text_until_nul(bytes: &[u8]) -> String {
     String::from_utf8_lossy(&bytes[..end]).into_owned()
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-fn file_name(path: &str) -> Option<String> {
-    let name = path.rsplit('/').next()?;
-    (!name.is_empty()).then(|| name.to_owned())
-}
-
 #[cfg(target_os = "linux")]
 mod processes {
-    use super::{Process, RealSystem, System, file_name};
+    use std::{fs, io::Read};
+
+    use super::{Process, RealSystem, System};
+
+    const MAX_BYTES: u64 = 4 * 1024 * 1024;
+
+    /// `NAME=value` entries with NUL after each. Only for the user's own processes.
+    pub(super) fn environment(id: u32) -> Option<Vec<u8>> {
+        read_all(&format!("/proc/{id}/environ"))
+    }
+
+    pub(super) fn arguments(id: u32) -> Option<Vec<String>> {
+        let bytes = read_all(&format!("/proc/{id}/cmdline"))?;
+        let bytes = bytes.strip_suffix(b"\0").unwrap_or(&bytes);
+        let arguments = bytes.split(|byte| *byte == 0);
+        Some(
+            arguments
+                .map(|one| String::from_utf8_lossy(one).into_owned())
+                .collect(),
+        )
+    }
+
+    fn read_all(path: &str) -> Option<Vec<u8>> {
+        let mut bytes = Vec::new();
+        fs::File::open(path)
+            .ok()?
+            .take(MAX_BYTES)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        Some(bytes)
+    }
 
     pub(super) fn read(id: u32) -> Option<Process> {
         let stat = RealSystem.read_file(&format!("/proc/{id}/stat"))?;
@@ -135,7 +265,7 @@ mod processes {
         // Only readable for the user's own processes.
         let executable = RealSystem
             .read_link(&format!("/proc/{id}/exe"))
-            .and_then(|path| file_name(path.trim_end_matches(" (deleted)")));
+            .map(|path| path.trim_end_matches(" (deleted)").to_owned());
         Some(Process {
             id,
             parent,
@@ -179,7 +309,81 @@ mod processes {
 
 #[cfg(target_os = "macos")]
 mod processes {
-    use super::{Process, file_name, text_until_nul};
+    use super::{Process, text_until_nul};
+
+    /// `NAME=value` entries with NUL after each. Only for the user's own
+    /// processes, and not for system programs such as `/bin/zsh`.
+    pub(super) fn environment(id: u32) -> Option<Vec<u8>> {
+        let buffer = read_arguments(id)?;
+        split(&buffer).map(|(_, environment)| environment.to_vec())
+    }
+
+    pub(super) fn arguments(id: u32) -> Option<Vec<String>> {
+        let buffer = read_arguments(id)?;
+        split(&buffer).map(|(arguments, _)| arguments)
+    }
+
+    fn read_arguments(id: u32) -> Option<Vec<u8>> {
+        let mut request = [
+            libc::CTL_KERN,
+            libc::KERN_PROCARGS2,
+            libc::c_int::try_from(id).ok()?,
+        ];
+        let mut size = 0;
+        let mut read = |buffer: *mut libc::c_void, size: &mut usize| {
+            // SAFETY: `request` has three entries, and `size` is the size of
+            // `buffer`, or `buffer` is null to ask for the size.
+            let result = unsafe {
+                libc::sysctl(
+                    request.as_mut_ptr(),
+                    3,
+                    buffer,
+                    size,
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
+            (result == 0).then_some(())
+        };
+        read(std::ptr::null_mut(), &mut size)?;
+        let mut buffer = vec![0u8; size];
+        read(buffer.as_mut_ptr().cast(), &mut size)?;
+        buffer.truncate(size);
+        Some(buffer)
+    }
+
+    /// The buffer has the number of arguments, the path of the executable,
+    /// some NULs, the arguments, and then the environment.
+    fn split(buffer: &[u8]) -> Option<(Vec<String>, &[u8])> {
+        let (count, rest) = buffer.split_first_chunk::<4>()?;
+        let count = usize::try_from(i32::from_ne_bytes(*count)).ok()?;
+        let path_end = rest.iter().position(|byte| *byte == 0)?;
+        let rest = &rest[path_end..];
+        let mut rest = &rest[rest.iter().position(|byte| *byte != 0)?..];
+        let mut arguments = Vec::new();
+        for _ in 0..count {
+            let end = rest.iter().position(|byte| *byte == 0)?;
+            arguments.push(String::from_utf8_lossy(&rest[..end]).into_owned());
+            rest = &rest[end + 1..];
+        }
+        Some((arguments, rest))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::split;
+
+        #[test]
+        fn the_environment_follows_the_arguments() {
+            let mut buffer = 2i32.to_ne_bytes().to_vec();
+            buffer.extend_from_slice(b"/bin/sh\0\0\0sh\0A=not this\0A=this\0B=2\0");
+            let (arguments, environment) = split(&buffer).expect("both parts");
+            assert_eq!(arguments, ["sh", "A=not this"]);
+            assert_eq!(environment, b"A=this\0B=2\0");
+            assert_eq!(split(b"\x02\0\0\0/bin/sh\0\0sh"), None);
+            assert_eq!(split(b""), None);
+        }
+    }
 
     /// The short form can be read for every process. The long one can't: a login
     /// shell's parent is `login`, which runs as root.
@@ -229,13 +433,21 @@ mod processes {
         // SAFETY: the pointer and size describe `buffer`, which outlives the call.
         let length = unsafe { libc::proc_pidpath(pid, buffer.as_mut_ptr().cast(), size) };
         let length = usize::try_from(length).ok().filter(|length| *length > 0)?;
-        file_name(&String::from_utf8_lossy(buffer.get(..length)?))
+        Some(String::from_utf8_lossy(buffer.get(..length)?).into_owned())
     }
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 mod processes {
     pub(super) fn read(_id: u32) -> Option<super::Process> {
+        None
+    }
+
+    pub(super) fn environment(_id: u32) -> Option<Vec<u8>> {
+        None
+    }
+
+    pub(super) fn arguments(_id: u32) -> Option<Vec<String>> {
         None
     }
 }
@@ -256,5 +468,61 @@ mod tests {
     #[test]
     fn a_missing_process_is_not_an_error() {
         assert_eq!(RealSystem.process(u32::MAX), None);
+        assert_eq!(RealSystem.process_variable(u32::MAX, "PATH"), None);
+    }
+
+    #[test]
+    fn a_variable_of_another_process_can_be_read() {
+        // Not a system program: macOS hides the environment of those.
+        let test = std::env::current_exe().expect("this test");
+        let mut child = Command::new(test)
+            .args([
+                "--exact",
+                "system::native::tests::wait_for_the_other_test",
+                "--ignored",
+            ])
+            .env("DETTY_TEST", "a value")
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("a child");
+        let found = (0..200).find_map(|_| {
+            thread::sleep(Duration::from_millis(5));
+            RealSystem.process_variable(child.id(), "DETTY_TEST")
+        });
+        let missing = RealSystem.process_variable(child.id(), "DETTY_TES");
+        let arguments = RealSystem.process_arguments(child.id());
+        child.kill().and_then(|()| child.wait()).expect("it ends");
+        assert_eq!(found.as_deref(), Some("a value"));
+        assert_eq!(missing, None);
+        let last = arguments.and_then(|mut all| all.pop());
+        assert_eq!(last.as_deref(), Some("--ignored"));
+    }
+
+    #[test]
+    #[ignore = "only runs as the child of another test"]
+    fn wait_for_the_other_test() {
+        thread::sleep(Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_command_gives_its_output() {
+        let run = |script| RealSystem.run("sh", &["-c", script], Duration::from_secs(10));
+        assert_eq!(run("echo one; echo two"), Ok("one\ntwo\n".into()));
+        assert_eq!(run("echo one; exit 1"), Err(CommandError::Failed));
+        assert_eq!(
+            RealSystem.run("detty-no-such-program", &[], Duration::from_secs(1)),
+            Err(CommandError::NotFound)
+        );
+    }
+
+    #[test]
+    fn a_command_that_hangs_is_stopped() {
+        // The second one closes its output and stays.
+        for script in ["exec sleep 20", "exec sleep 20 >&-"] {
+            let start = Instant::now();
+            let result = RealSystem.run("sh", &["-c", script], Duration::from_millis(100));
+            assert_eq!(result, Err(CommandError::TimedOut));
+            assert!(start.elapsed() < Duration::from_secs(10));
+        }
     }
 }

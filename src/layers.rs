@@ -1,0 +1,268 @@
+//! Describes the layers of a screen: connection, multiplexer and terminal.
+
+use std::net::IpAddr;
+
+use crate::{
+    ancestry::Ancestry,
+    environment::{self, SshLogin},
+    fact::{
+        Certainty::{Certain, Hint, Likely},
+        Claims, Fact, Source,
+    },
+    identity::{Identity, Name},
+    locality,
+    multiplexers::rex::{App, Route},
+    private::Private,
+    programs::{Recognised, Role},
+    report::{
+        Connection, Host, Layer, Multiplexer, MultiplexerKind, Screen, Terminal, TerminalKind,
+        Transport,
+    },
+    system::System,
+    viewpoint::Viewpoint,
+};
+
+const NO_VERSION: &str = "nothing tells its version";
+
+/// The one screen of a process that isn't in a multiplexer.
+pub(crate) fn one_screen<S: System>(
+    viewpoint: &Viewpoint<'_, S>,
+    host: &Host,
+    ancestry: &Ancestry,
+) -> Screen {
+    let login = environment::ssh_login(viewpoint);
+    let nearest = ancestry.found.first().copied();
+
+    let mut path = Vec::new();
+    // A terminal among the parents is the nearest thing, whatever is behind it.
+    let own_terminal = matches!(nearest, Some(found) if matches!(found.role, Role::Terminal(_)));
+    if !own_terminal {
+        let connection = connection(viewpoint, nearest, login);
+        let beyond = multiplexer_beyond(viewpoint, connection.is_some());
+        path.extend(connection.map(Layer::Connection));
+        path.extend(beyond.map(Layer::Multiplexer));
+    }
+    path.push(Layer::Terminal(terminal(viewpoint, nearest)));
+
+    let locality = locality::of_process(viewpoint, host, ancestry, login);
+    Screen {
+        path,
+        shares_files: locality::shares_files(host, &locality),
+        locality,
+    }
+}
+
+/// The screen of an app that Rex lists.
+pub(crate) fn app_screen(system: &impl System, host: &Host, app: App) -> Screen {
+    let locality = locality::of_app(system, &app);
+    let shares_files = locality::app_shares_files(host, &app, &locality);
+
+    let transport = match app.route {
+        Route::Tailscale => Some(Transport::Tailscale),
+        Route::Tcp => Some(Transport::Tcp),
+        Route::Pairing => Some(Transport::Pairing),
+        Route::Socket | Route::LoginServer | Route::Unknown => None,
+    };
+    let mut path = Vec::new();
+    if let Some(transport) = transport {
+        let told = "Rex tells it";
+        path.push(Layer::Connection(Connection {
+            transport: Fact::known(
+                transport,
+                Certain,
+                Source::Multiplexer,
+                "Rex tells how the app reached it",
+            ),
+            peer: known_or(app.address, told, "Rex doesn't tell the address"),
+            peer_name: known_or(app.device, told, "Rex doesn't tell the name"),
+        }));
+    }
+
+    let mut kind = Claims::new();
+    if app.is_rex_app {
+        kind.claim(
+            TerminalKind::Rex,
+            Likely,
+            Source::Multiplexer,
+            "the app says so to the Rex server",
+        );
+    }
+    path.push(Layer::Terminal(Terminal {
+        kind: kind.decide("the app doesn't say which one it is"),
+        version: known_or(app.version, "the app says so to the Rex server", NO_VERSION),
+    }));
+    Screen {
+        path,
+        locality,
+        shares_files,
+    }
+}
+
+fn known_or<T: PartialEq>(value: Option<T>, observation: &str, otherwise: &str) -> Fact<T> {
+    match value {
+        Some(value) => Fact::known(value, Likely, Source::Multiplexer, observation),
+        None => Claims::new().decide(otherwise),
+    }
+}
+
+/// A multiplexer around `viewpoint`, with the version it told when it was asked.
+pub(crate) fn multiplexer<S: System>(
+    viewpoint: &Viewpoint<'_, S>,
+    kind: Fact<MultiplexerKind>,
+    told: Option<String>,
+) -> Multiplexer {
+    let version = match told {
+        Some(version) => Fact::known(version, Certain, Source::Multiplexer, "it was asked"),
+        None => version_from_environment(
+            kind.value()
+                .and_then(|kind| environment::multiplexer_version(viewpoint, *kind)),
+        ),
+    };
+    Multiplexer { kind, version }
+}
+
+fn connection<S: System>(
+    viewpoint: &Viewpoint<'_, S>,
+    nearest: Option<Recognised>,
+    login: Option<SshLogin>,
+) -> Option<Connection> {
+    let mut transport = Claims::new();
+    if let Some(found) = nearest
+        && let Role::Connection(kind) = found.role
+    {
+        transport.claim(
+            kind,
+            found.certainty,
+            Source::ProcessTree,
+            format!("{} is a parent of {}", found.name, viewpoint.subject()),
+        );
+    } else if let Some(login) = login {
+        transport.claim(
+            Transport::Ssh,
+            Likely,
+            Source::Environment,
+            format!("{} is set", login.variable),
+        );
+    } else if environment::is_codespace(viewpoint) {
+        transport.claim(
+            Transport::Codespaces,
+            Likely,
+            Source::Environment,
+            "CODESPACES is true",
+        );
+    }
+    (!transport.is_undecided()).then(|| Connection {
+        transport: transport.decide("nothing names the connection"),
+        peer: peer(login),
+        peer_name: Claims::new().decide("this end only sees an address"),
+    })
+}
+
+fn peer(login: Option<SshLogin>) -> Fact<Private<IpAddr>> {
+    match login {
+        Some(SshLogin {
+            variable,
+            peer: Some(address),
+            ..
+        }) => Fact::known(
+            Private::new(address),
+            Likely,
+            Source::Environment,
+            format!("{variable} has the address"),
+        ),
+        _ => Claims::new().decide("no variable has the address of the other end"),
+    }
+}
+
+/// A multiplexer that isn't among the parents, but can be noticed.
+fn multiplexer_beyond<S: System>(
+    viewpoint: &Viewpoint<'_, S>,
+    behind_connection: bool,
+) -> Option<Multiplexer> {
+    let mut claims = Claims::new();
+    let mut version = None;
+    if let Some(Identity {
+        name: Name::Multiplexer(kind),
+        version: told,
+    }) = viewpoint.identity()
+    {
+        claims.claim(
+            *kind,
+            Certain,
+            Source::Multiplexer,
+            format!("it said so when it was asked by {}", viewpoint.subject()),
+        );
+        version.clone_from(told);
+    }
+    // TERM crosses ssh, so it can tell about a multiplexer over there.
+    if behind_connection {
+        for marker in environment::multiplexers_from_term(viewpoint) {
+            claims.claim(
+                marker.kind,
+                marker.certainty,
+                Source::Environment,
+                marker.observation,
+            );
+        }
+    }
+    (!claims.is_undecided()).then(|| Multiplexer {
+        kind: claims.decide("nothing names the multiplexer"),
+        version: version.map_or_else(
+            || Claims::new().decide(NO_VERSION),
+            |version| Fact::known(version, Certain, Source::Multiplexer, "it said so"),
+        ),
+    })
+}
+
+fn terminal<S: System>(viewpoint: &Viewpoint<'_, S>, nearest: Option<Recognised>) -> Terminal {
+    let mut claims = Claims::<TerminalKind>::new();
+    if let Some(found) = nearest
+        && let Role::Terminal(kind) = found.role
+    {
+        claims.claim(
+            kind,
+            found.certainty,
+            Source::ProcessTree,
+            format!("{} is a parent of {}", found.name, viewpoint.subject()),
+        );
+    }
+    let mut told = None;
+    if let Some(Identity {
+        name: Name::Terminal(kind),
+        version,
+    }) = viewpoint.identity()
+    {
+        claims.claim(
+            *kind,
+            Certain,
+            Source::Multiplexer,
+            format!("it said so when it was asked by {}", viewpoint.subject()),
+        );
+        told = Some((*kind, version.clone()));
+    }
+    environment::claim_terminal(viewpoint, &mut claims);
+
+    let kind = claims.decide("nothing names the terminal");
+    let version = match (kind.value(), told) {
+        (Some(kind), Some((told_kind, Some(version)))) if *kind == told_kind => {
+            Fact::known(version, Certain, Source::Multiplexer, "it said so")
+        }
+        (Some(kind), _) => {
+            version_from_environment(environment::terminal_version(viewpoint, *kind))
+        }
+        (None, _) => Claims::new().decide(NO_VERSION),
+    };
+    Terminal { kind, version }
+}
+
+fn version_from_environment(version: Option<String>) -> Fact<String> {
+    match version {
+        Some(version) => Fact::known(
+            version,
+            Hint,
+            Source::Environment,
+            "TERM_PROGRAM_VERSION has the version",
+        ),
+        None => Claims::new().decide(NO_VERSION),
+    }
+}
