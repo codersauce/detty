@@ -7,8 +7,8 @@ answer comes with its evidence and with how certain it is.
 The background is in [`research/`](research/): [terminals](research/terminals.md),
 [local or remote](research/remote.md) and [Rex](research/rex.md).
 
-Status on 2026-12-24: this is the plan. The [order of work](#order-of-work) says
-what is built.
+Status on 2026-12-24: step 1 of the [order of work](#order-of-work) is built. The
+rest is the plan.
 
 ## Three rules
 
@@ -141,6 +141,9 @@ pub enum Layer { Multiplexer(Multiplexer), Connection(Connection), Terminal(Term
 ```
 
 - **Without a multiplexer** there is exactly one screen.
+- **Behind ssh** there can be another multiplexer with several clients. This end
+  sees one connection, so it counts one screen. `TERM` crosses ssh and can at least
+  hint at the multiplexer.
 - **No client attached** is a known, empty list. A multiplexer that doesn't say
   who is attached (Zellij, screen, herdr) gives an unknown list.
 - **Nested multiplexers:** each client of the inner one is followed to the next
@@ -201,6 +204,9 @@ local, because the socket could be forwarded. `tailscale` and `tcp` are likely
 remote, because the same machine can also connect that way.
 
 **Zellij, screen, herdr.** Recognised, but they don't tell who is attached.
+
+**Cell size from a multiplexer** is only a hint: a detached tmux reports 16x32
+pixels, its own default, through the kernel as if it had been measured.
 
 ## Questions to the terminal
 
@@ -325,6 +331,8 @@ the format by accident. It carries a `schema` number.
 - Windows. The types leave room for it.
 - Asking Zellij, screen and herdr for clients: they don't offer it.
 - Names of hops before the last one.
+- utmp and systemd-logind as further signs of a login. The process tree already
+  covers `sudo` and `su`, and both go stale behind a multiplexer.
 - iTerm2's `ReportVariable` (asks the user for permission).
 - Drawing, encoding images, or choosing for the program. detty says what is
   possible.
@@ -336,7 +344,7 @@ the format by accident. It carries a `schema` number.
 
 Each step is one pull request, and usable by itself.
 
-1. **Passive part:** facts and evidence, host, environment, process tree,
+1. **Passive part** (built): facts and evidence, host, environment, process tree,
    overrides, `FakeSystem`, the `detty` command with `--json`.
 2. **Asking multiplexers:** tmux, then Rex, with nested servers and the walk from
    each client.
@@ -347,4 +355,4 @@ Each step is one pull request, and usable by itself.
 7. **Trying it in `red`**, in its own repository, when its owner says so.
 
 CI is one small Linux job. The macOS part is tested by hand until macOS jobs are
-approved.
+approved. The oldest supported Rust version is 1.88.

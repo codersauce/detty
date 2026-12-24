@@ -1,0 +1,53 @@
+//! `detty`: prints everything the library found, and why.
+
+use std::{io::Write, process::ExitCode};
+
+use detty::{Detector, json, json::Privacy};
+
+mod text;
+
+const HELP: &str = "\
+Shows where this program runs, what shows it, whether the screen is on this
+machine, and what the terminal can do, with the evidence for each answer.
+
+Usage: detty [--json] [--show-private]
+
+  --json          print JSON
+  --show-private  show host names and addresses, which are hidden otherwise
+  --version       print the version
+  --help          print this help
+
+Set DETTY_LOCALITY to local, remote or mixed to override that answer.
+";
+
+fn main() -> ExitCode {
+    let mut as_json = false;
+    let mut privacy = Privacy::Hide;
+    for argument in std::env::args().skip(1) {
+        match argument.as_str() {
+            "--json" => as_json = true,
+            "--show-private" => privacy = Privacy::Show,
+            "--version" | "-V" => return print(&format!("detty {}\n", env!("CARGO_PKG_VERSION"))),
+            "--help" | "-h" => return print(HELP),
+            _ => {
+                eprintln!("detty: unknown argument {argument:?}\n\n{HELP}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+
+    let report = Detector::new().detect();
+    if as_json {
+        print(&format!("{:#}\n", json::report(&report, privacy)))
+    } else {
+        print(&text::report(&report, privacy))
+    }
+}
+
+/// Unlike `println!`, doesn't panic when the reader closes the pipe early.
+fn print(text: &str) -> ExitCode {
+    match std::io::stdout().write_all(text.as_bytes()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::FAILURE,
+    }
+}

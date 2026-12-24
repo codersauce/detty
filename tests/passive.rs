@@ -1,0 +1,341 @@
+//! Whole situations, as a program would meet them. All names and addresses are
+//! invented; the addresses come from the ranges reserved for documentation.
+
+use detty::{
+    Answer, Certainty, Colors, Detector, Layer, Locality, MultiplexerKind, Overall, Report, Screen,
+    Stance, TerminalKind, Transport, WindowSize,
+    json::{self, Privacy},
+    system::FakeSystem,
+};
+
+const REMOTE_LOGIN: &str = "192.0.2.7 50000 198.51.100.1 22";
+
+fn detect(system: FakeSystem) -> Report {
+    Detector::with_system(system).detect()
+}
+
+fn only_screen(report: &Report) -> &Screen {
+    let screens = report.screens.value().expect("known screens");
+    assert_eq!(screens.len(), 1);
+    &screens[0]
+}
+
+fn terminal(screen: &Screen) -> Option<TerminalKind> {
+    match screen.path.last() {
+        Some(Layer::Terminal(terminal)) => terminal.kind.value().copied(),
+        other => panic!("the path must end at a terminal, not {other:?}"),
+    }
+}
+
+fn is_open(report: &Report) -> bool {
+    report.locality.value().is_none()
+}
+
+#[test]
+fn a_terminal_on_this_machine_is_local() {
+    let report = detect(
+        FakeSystem::mac()
+            .parents(&["fish", "login", "ghostty"])
+            .variable("TERM", "xterm-ghostty")
+            .variable("TERM_PROGRAM", "ghostty")
+            .variable("TERM_PROGRAM_VERSION", "1.3.0"),
+    );
+    let screen = only_screen(&report);
+    assert!(report.inside.is_empty());
+    assert_eq!(terminal(screen), Some(TerminalKind::Ghostty));
+    assert_eq!(report.locality.value(), Some(&Overall::Local));
+    assert_eq!(report.locality.certainty(), Some(Certainty::Certain));
+    assert_eq!(screen.shares_files.value(), Some(&true));
+}
+
+#[test]
+fn an_ssh_login_is_remote_and_keeps_its_address_private() {
+    let system = FakeSystem::linux()
+        .parents(&["bash", "sshd-session", "sshd-session"])
+        .variable("SSH_CONNECTION", REMOTE_LOGIN)
+        .variable("TERM", "xterm-kitty")
+        .host_name("server.example");
+    let report = detect(system);
+    let screen = only_screen(&report);
+    assert_eq!(screen.locality.value(), Some(&Locality::Remote));
+    assert_eq!(screen.locality.certainty(), Some(Certainty::Certain));
+    assert_eq!(screen.shares_files.value(), Some(&false));
+    assert_eq!(terminal(screen), Some(TerminalKind::Kitty));
+    let Layer::Connection(connection) = &screen.path[0] else {
+        panic!("a connection comes first");
+    };
+    assert_eq!(connection.transport.value(), Some(&Transport::Ssh));
+
+    let everything = [
+        format!("{report:?}"),
+        json::report(&report, Privacy::Hide).to_string(),
+    ];
+    for text in everything {
+        assert!(!text.contains("192.0.2.7") && !text.contains("server.example"));
+    }
+    let shown = json::report(&report, Privacy::Show).to_string();
+    assert!(shown.contains("192.0.2.7") && shown.contains("server.example"));
+}
+
+#[test]
+fn sudo_hides_the_variables_but_not_the_parents() {
+    let report = detect(FakeSystem::linux().parents(&["bash", "sudo", "bash", "sshd"]));
+    assert_eq!(report.locality.value(), Some(&Overall::Remote));
+    // The address is gone, so it could also be a login to the same machine.
+    assert_eq!(report.locality.certainty(), Some(Certainty::Likely));
+}
+
+#[test]
+fn ssh_to_the_same_address_is_unknown() {
+    let report = detect(
+        FakeSystem::linux()
+            .parents(&["bash", "sshd"])
+            .variable("SSH_CONNECTION", "127.0.0.1 50000 127.0.0.1 22"),
+    );
+    assert!(is_open(&report));
+}
+
+#[test]
+fn nothing_found_is_unknown_and_never_local() {
+    for system in [
+        FakeSystem::linux(),
+        FakeSystem::mac(),
+        FakeSystem::linux().parents(&["bash"]),
+        FakeSystem::linux().parents(&["bash", "some-new-terminal"]),
+        FakeSystem::linux().parents_without_init(&["bash"]),
+        FakeSystem::linux()
+            .parents(&["bash"])
+            .variable("TERM_PROGRAM", "ghostty")
+            .variable("TERM", "xterm-ghostty"),
+    ] {
+        let report = detect(system.clone());
+        assert!(is_open(&report), "{system:?}");
+        assert_eq!(only_screen(&report).shares_files.value(), None);
+    }
+}
+
+#[test]
+fn inside_tmux_old_variables_do_not_decide() {
+    let report = detect(
+        FakeSystem::linux()
+            .parents(&["zsh", "tmux: server"])
+            .variable("TMUX", "/tmp/tmux-1000/default,100,0")
+            .variable("TERM_PROGRAM", "tmux")
+            .variable("TERM_PROGRAM_VERSION", "3.7")
+            .variable("SSH_CONNECTION", REMOTE_LOGIN)
+            .variable("GHOSTTY_RESOURCES_DIR", "/usr/share/ghostty"),
+    );
+    let tmux = &report.inside[0];
+    assert_eq!(tmux.kind.value(), Some(&MultiplexerKind::Tmux));
+    assert_eq!(tmux.version.value().map(String::as_str), Some("3.7"));
+    assert!(matches!(report.screens.answer(), Answer::NotAsked { .. }));
+    assert!(matches!(report.locality.answer(), Answer::NotAsked { .. }));
+    assert!(report.screens.evidence().iter().any(|evidence| {
+        evidence
+            .observation
+            .starts_with("SSH_CONNECTION is set, but")
+    }));
+}
+
+#[test]
+fn a_multiplexer_without_a_client_list_is_unknown() {
+    let report = detect(
+        FakeSystem::linux()
+            .parents(&["zsh", "zellij"])
+            .variable("ZELLIJ", "0"),
+    );
+    assert_eq!(
+        report.inside[0].kind.value(),
+        Some(&MultiplexerKind::Zellij)
+    );
+    assert!(matches!(report.screens.answer(), Answer::Unknown { .. }));
+}
+
+#[test]
+fn a_window_opened_from_tmux_is_not_in_tmux() {
+    let report = detect(
+        FakeSystem::linux()
+            .parents(&["bash", "alacritty", "tmux: server"])
+            .variable("TMUX", "/tmp/tmux-1000/default,100,0")
+            .variable("TERM", "alacritty"),
+    );
+    assert!(report.inside.is_empty());
+    assert_eq!(report.locality.value(), Some(&Overall::Local));
+    let disputes = report.screens.evidence().iter();
+    assert_eq!(
+        disputes
+            .filter(|evidence| evidence.stance == Stance::Against)
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn an_inner_multiplexer_is_not_confused_by_the_outer_one() {
+    let report = detect(
+        FakeSystem::linux()
+            .parents(&["bash", "zellij"])
+            .variable("ZELLIJ", "0")
+            .variable("TMUX", "/tmp/tmux-1000/default,100,0"),
+    );
+    assert_eq!(report.inside.len(), 1);
+    let kind = &report.inside[0].kind;
+    assert_eq!(kind.value(), Some(&MultiplexerKind::Zellij));
+    assert!(kind.evidence().iter().all(|e| e.stance == Stance::For));
+}
+
+#[test]
+fn term_can_tell_about_a_multiplexer_on_the_other_side_of_ssh() {
+    let login = |term: &str| {
+        detect(
+            FakeSystem::linux()
+                .parents(&["bash", "sshd"])
+                .variable("SSH_CONNECTION", REMOTE_LOGIN)
+                .variable("TERM", term),
+        )
+    };
+    let report = login("tmux-256color");
+    assert!(report.inside.is_empty());
+    let Layer::Multiplexer(beyond) = &only_screen(&report).path[1] else {
+        panic!("a multiplexer comes after the connection");
+    };
+    assert_eq!(beyond.kind.value(), Some(&MultiplexerKind::Tmux));
+    assert_eq!(terminal(only_screen(&report)), None);
+
+    // tmux and GNU Screen both use this name.
+    let report = login("screen-256color");
+    let Layer::Multiplexer(beyond) = &only_screen(&report).path[1] else {
+        panic!("a multiplexer comes after the connection");
+    };
+    assert!(matches!(beyond.kind.answer(), Answer::Unknown { .. }));
+}
+
+#[test]
+fn a_window_that_may_be_drawn_elsewhere_is_unknown() {
+    let started_over_ssh =
+        detect(FakeSystem::linux().parents(&["bash", "xterm", "bash", "sshd-session"]));
+    assert!(is_open(&started_over_ssh));
+    assert_eq!(
+        terminal(only_screen(&started_over_ssh)),
+        Some(TerminalKind::Xterm)
+    );
+
+    let forwarded_display = detect(
+        FakeSystem::linux()
+            .parents(&["bash", "xterm"])
+            .variable("DISPLAY", "localhost:10.0"),
+    );
+    assert!(is_open(&forwarded_display));
+}
+
+#[test]
+fn a_browser_can_be_anywhere() {
+    let report = detect(FakeSystem::linux().parents(&["bash", "ttyd"]));
+    assert!(is_open(&report));
+}
+
+#[test]
+fn a_container_does_not_share_files() {
+    let report = detect(
+        FakeSystem::linux()
+            .parents_without_init(&["bash"])
+            .file("/.dockerenv", ""),
+    );
+    assert!(is_open(&report));
+    assert_eq!(only_screen(&report).shares_files.value(), Some(&false));
+
+    // A multiplexer outside of the container can't be seen, so one screen is a guess.
+    let as_first_process = detect(
+        FakeSystem::linux()
+            .parents(&["bash"])
+            .file("/.dockerenv", ""),
+    );
+    assert_eq!(as_first_process.screens.certainty(), Some(Certainty::Hint));
+}
+
+#[test]
+fn a_leaked_terminal_variable_loses_against_the_parents() {
+    let report = detect(
+        FakeSystem::linux()
+            .parents(&["bash", "foot"])
+            .variable("TERM", "foot")
+            .variable("KITTY_WINDOW_ID", "1"),
+    );
+    let Some(Layer::Terminal(terminal)) = only_screen(&report).path.last() else {
+        panic!("the path must end at a terminal");
+    };
+    assert_eq!(terminal.kind.value(), Some(&TerminalKind::Foot));
+    let against = terminal
+        .kind
+        .evidence()
+        .iter()
+        .find(|e| e.stance == Stance::Against);
+    assert_eq!(
+        against.map(|e| e.observation.as_str()),
+        Some("KITTY_WINDOW_ID is set")
+    );
+}
+
+#[test]
+fn overrides_win_and_say_so() {
+    let ssh = FakeSystem::linux().parents(&["bash", "sshd"]);
+    let by_user = detect(ssh.clone().variable("DETTY_LOCALITY", "local"));
+    assert_eq!(by_user.locality.value(), Some(&Overall::Local));
+    assert_eq!(
+        only_screen(&by_user).locality.value(),
+        Some(&Locality::Remote)
+    );
+
+    let by_program = Detector::with_system(ssh.clone())
+        .assume_locality(Overall::Mixed)
+        .detect();
+    assert_eq!(by_program.locality.value(), Some(&Overall::Mixed));
+
+    let nonsense = detect(ssh.variable("DETTY_LOCALITY", "maybe"));
+    assert_eq!(nonsense.locality.value(), Some(&Overall::Remote));
+}
+
+#[test]
+fn sizes_and_colors_come_without_asking_the_terminal() {
+    let size = WindowSize {
+        columns: 100,
+        rows: 40,
+        pixel_width: 1000,
+        pixel_height: 800,
+    };
+    let system = FakeSystem::linux()
+        .variable("TERM", "xterm-256color")
+        .variable("COLORTERM", "truecolor");
+    let report = detect(system.clone().window_size(size));
+    let cell = report.capabilities.cell.value().expect("a cell size");
+    assert_eq!((cell.width, cell.height), (10, 20));
+    assert_eq!(
+        report.capabilities.cell.certainty(),
+        Some(Certainty::Likely)
+    );
+    let in_tmux = detect(system.clone().window_size(size).variable("TMUX", "x,1,0"));
+    assert_eq!(in_tmux.capabilities.cell.certainty(), Some(Certainty::Hint));
+
+    assert_eq!(report.capabilities.colors.value(), Some(&Colors::TrueColor));
+
+    // Multiplexers often leave the pixels at 0.
+    let no_pixels = WindowSize {
+        pixel_width: 0,
+        pixel_height: 0,
+        ..size
+    };
+    let report = detect(system.window_size(no_pixels));
+    assert!(report.capabilities.window.value().is_some());
+    assert_eq!(report.capabilities.cell.value(), None);
+}
+
+#[test]
+fn unknown_and_not_asked_differ_in_json() {
+    let report = json::report(&detect(FakeSystem::linux()), Privacy::Hide);
+    assert_eq!(report["schema"], json::SCHEMA);
+    assert_eq!(report["locality"]["answer"], "unknown");
+    assert_eq!(
+        report["capabilities"]["kitty_graphics"]["answer"],
+        "not asked"
+    );
+}

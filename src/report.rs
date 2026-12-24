@@ -1,0 +1,346 @@
+//! The result of a detection.
+
+use std::{fmt, net::IpAddr};
+
+use crate::{
+    fact::Fact,
+    private::Private,
+    system::{Platform, WindowSize},
+};
+
+/// Everything detty found, at one moment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Report {
+    /// Where this program runs.
+    pub host: Host,
+    /// The multiplexers this program is in, innermost first. All screens share them.
+    pub inside: Vec<Multiplexer>,
+    /// One screen for each client of the multiplexer, or exactly one without a
+    /// multiplexer. If a multiplexer on another machine, behind a connection, has
+    /// several clients, they count as one: this end can't see them.
+    /// A known, empty list means that nobody is attached.
+    pub screens: Fact<Vec<Screen>>,
+    /// Whether the screens are on this machine, all together.
+    pub locality: Fact<Overall>,
+    /// What this program can use here.
+    pub capabilities: Capabilities,
+}
+
+/// Where this program runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Host {
+    /// The operating system.
+    pub platform: Platform,
+    /// The name of the machine, or of the container.
+    pub name: Fact<Private<String>>,
+    /// The container around this program.
+    pub container: Fact<Container>,
+    /// What kind of machine the kernel runs on.
+    pub machine: Fact<Machine>,
+}
+
+/// The container around a program.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Container {
+    /// Not in a container.
+    None,
+    /// Docker.
+    Docker,
+    /// Podman.
+    Podman,
+    /// Kubernetes, with any runtime.
+    Kubernetes,
+    /// A container with another name.
+    Other(String),
+    /// In a container, without knowing which kind.
+    Unnamed,
+}
+
+impl fmt::Display for Container {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::None => "none",
+            Self::Docker => "Docker",
+            Self::Podman => "Podman",
+            Self::Kubernetes => "Kubernetes",
+            Self::Other(name) => name,
+            Self::Unnamed => "yes, of unknown kind",
+        })
+    }
+}
+
+/// What kind of machine the kernel runs on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Machine {
+    /// A computer without a hypervisor under it.
+    Physical,
+    /// A virtual machine, with the name of the product if it is known.
+    Virtual(Option<String>),
+    /// Windows Subsystem for Linux: its own kernel, on the user's computer.
+    Wsl,
+}
+
+impl fmt::Display for Machine {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Physical => f.write_str("physical"),
+            Self::Virtual(None) => f.write_str("virtual"),
+            Self::Virtual(Some(product)) => write!(f, "virtual ({product})"),
+            Self::Wsl => f.write_str("WSL"),
+        }
+    }
+}
+
+/// One terminal that shows this program.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Screen {
+    /// The way from this program, or from its last multiplexer, to the terminal.
+    pub path: Vec<Layer>,
+    /// Whether the terminal is on this machine.
+    pub locality: Fact<Locality>,
+    /// Whether a path written by this program opens the same file for the terminal.
+    pub shares_files: Fact<bool>,
+}
+
+/// One step on the way to the terminal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Layer {
+    /// A program that keeps sessions and shows them to its clients.
+    Multiplexer(Multiplexer),
+    /// A connection from another machine.
+    Connection(Connection),
+    /// The terminal itself. Nothing comes after it.
+    Terminal(Terminal),
+}
+
+/// A program that keeps sessions and shows them to its clients.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Multiplexer {
+    /// Which one.
+    pub kind: Fact<MultiplexerKind>,
+    /// Its version, in its own words.
+    pub version: Fact<String>,
+}
+
+/// A connection from another machine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Connection {
+    /// How it was made.
+    pub transport: Fact<Transport>,
+    /// The address at the other end. That may be a hop, not the last machine.
+    pub peer: Fact<Private<IpAddr>>,
+}
+
+/// The terminal that draws the screen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Terminal {
+    /// Which one.
+    pub kind: Fact<TerminalKind>,
+    /// Its version, in its own words.
+    pub version: Fact<String>,
+}
+
+/// Whether one screen is on this machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Locality {
+    /// The terminal runs on the same machine as this program.
+    Local,
+    /// The terminal runs on another machine.
+    Remote,
+}
+
+impl fmt::Display for Locality {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Local => "local",
+            Self::Remote => "remote",
+        })
+    }
+}
+
+/// Whether the screens are on this machine, all together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Overall {
+    /// All of them are.
+    Local,
+    /// None of them is.
+    Remote,
+    /// Some are and some aren't.
+    Mixed,
+}
+
+impl From<Locality> for Overall {
+    fn from(locality: Locality) -> Self {
+        match locality {
+            Locality::Local => Self::Local,
+            Locality::Remote => Self::Remote,
+        }
+    }
+}
+
+impl fmt::Display for Overall {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Local => "local",
+            Self::Remote => "remote",
+            Self::Mixed => "mixed",
+        })
+    }
+}
+
+/// What this program can use, as answered by the layer nearest to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Capabilities {
+    /// How many colors are accepted.
+    pub colors: Fact<Colors>,
+    /// The window size in cells and, if known, in pixels.
+    pub window: Fact<WindowSize>,
+    /// The size of one cell in pixels.
+    pub cell: Fact<CellSize>,
+    /// Images with the Kitty protocol.
+    pub kitty_graphics: Fact<Support>,
+    /// Kitty images placed with Unicode characters, which survive multiplexers.
+    pub kitty_placeholders: Fact<Support>,
+    /// Images with the iTerm2 protocol.
+    pub iterm2_images: Fact<Support>,
+    /// Images with Sixel.
+    pub sixel: Fact<Support>,
+    /// The Kitty keyboard protocol.
+    pub kitty_keyboard: Fact<Support>,
+    /// Links on text (OSC 8).
+    pub hyperlinks: Fact<Support>,
+    /// Updates drawn in one step (mode 2026).
+    pub synchronized_output: Fact<Support>,
+}
+
+/// Whether something can be used. "Unknown" is not here on purpose: see [`Fact`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Support {
+    /// It can.
+    Yes,
+    /// It can't.
+    No,
+}
+
+impl fmt::Display for Support {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Yes => "supported",
+            Self::No => "unsupported",
+        })
+    }
+}
+
+/// How many colors are accepted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
+pub enum Colors {
+    /// None at all.
+    Monochrome,
+    /// The palette of 256.
+    Palette256,
+    /// 24 bits.
+    TrueColor,
+}
+
+impl fmt::Display for Colors {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Monochrome => "none",
+            Self::Palette256 => "256",
+            Self::TrueColor => "24-bit",
+        })
+    }
+}
+
+/// The size of one cell in pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct CellSize {
+    /// Width in pixels.
+    pub width: u16,
+    /// Height in pixels.
+    pub height: u16,
+}
+
+/// Defines an enum whose variants have a name to show.
+macro_rules! named {
+    ($(#[$meta:meta])* $kind:ident { $($variant:ident => $name:literal,)* }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        #[non_exhaustive]
+        pub enum $kind {
+            $(#[doc = $name] $variant,)*
+        }
+
+        impl fmt::Display for $kind {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(match self { $(Self::$variant => $name,)* })
+            }
+        }
+    };
+}
+
+named! {
+    /// Which multiplexer.
+    MultiplexerKind {
+        Tmux => "tmux",
+        Screen => "GNU Screen",
+        Zellij => "Zellij",
+        Herdr => "herdr",
+        Rex => "Rex",
+        WezTermMux => "WezTerm multiplexer",
+        Abduco => "abduco",
+        Dtach => "dtach",
+    }
+}
+
+named! {
+    /// How a connection was made.
+    Transport {
+        Ssh => "ssh",
+        Mosh => "mosh",
+        EternalTerminal => "Eternal Terminal",
+        Browser => "a browser",
+        Codespaces => "GitHub Codespaces",
+    }
+}
+
+named! {
+    /// Which terminal.
+    TerminalKind {
+        Alacritty => "Alacritty",
+        AppleTerminal => "Apple Terminal",
+        Contour => "Contour",
+        Foot => "foot",
+        Ghostty => "Ghostty",
+        GnomeTerminal => "GNOME Terminal",
+        Hyper => "Hyper",
+        ITerm2 => "iTerm2",
+        JetBrains => "JetBrains terminal",
+        Kitty => "kitty",
+        Konsole => "Konsole",
+        LinuxConsole => "Linux console",
+        Mintty => "mintty",
+        Mlterm => "mlterm",
+        Rio => "Rio",
+        St => "st",
+        Urxvt => "rxvt-unicode",
+        VsCode => "VS Code",
+        Warp => "Warp",
+        WezTerm => "WezTerm",
+        WindowsTerminal => "Windows Terminal",
+        Xfce4Terminal => "Xfce Terminal",
+        Xterm => "xterm",
+        Zed => "Zed",
+    }
+}
