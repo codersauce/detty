@@ -41,6 +41,7 @@ impl Privacy {
 pub fn report(report: &Report, privacy: Privacy) -> Value {
     json!({
         "schema": SCHEMA,
+        "detty": env!("CARGO_PKG_VERSION"),
         "host": host(&report.host, privacy),
         "inside": report.inside.iter().map(multiplexer).collect::<Vec<_>>(),
         "screens": fact(&report.screens, |screens| {

@@ -1,6 +1,6 @@
 # How terminals are detected today
 
-Reviewed on 2026-12-24 by reading sources; none of these tools were run for this report. "Inference" marks reasoning, "unconfirmed" marks gaps. Links go to branch heads, so details may drift.
+Reviewed on 2026-12-24, before detty was written, by reading sources ([the design](../DESIGN.md) says what came of it); none of these tools were run for this report. "Inference" marks reasoning, "unconfirmed" marks gaps. Links go to branch heads, so details may drift.
 
 ## 1. Techniques and failures
 

@@ -342,7 +342,7 @@ const APP_ON_THIS_MAC: &str = r#"
 const APP_ON_A_TABLET: &str = r#"
     {"client_id": "c3", "connection_state": "connected", "session_ids": ["s1", "s2"],
      "info": {"kind": "app", "platform": "ios", "name": "Rex",
-              "version": "1.0.4-preview.2506", "label": "tablet"},
+              "version": "1.0.4", "label": "tablet"},
      "principal": {"kind": "tailscale", "transport": "tailscale",
                    "display": "someone@example.com", "remote_addr": "192.0.2.7:40000",
                    "user_id": "user-1", "login_name": "someone@example.com",

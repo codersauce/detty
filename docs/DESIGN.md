@@ -188,8 +188,7 @@ In a container on the same computer the addresses differ, so this doesn't apply.
 A container on a laptop doesn't share files, although the screen is on the same
 desk. A network mount can share files across machines. VNC, RDP and browser
 terminals can still show a "local" terminal somewhere else; detty says so in its
-documentation instead of pretending to know.
-A terminal that runs inside the same container does share them, but that is rare, and
+documentation instead of pretending to know. A terminal that runs inside the same container does share them, but that is rare, and
 a wrong "no" costs less than a wrong "yes".
 
 ### Hops
@@ -274,7 +273,8 @@ pixels, its own default, through the kernel as if it had been measured.
   names and versions. Replies can be written by an attacker. But strict about what
   real terminals send: kitty ends DA1 with an empty number (`?62;c`).
 - **A multiplexer answers for itself.** tmux tells a cell of 16x32 when it doesn't
-  know, and Sixel whenever it was built with it, so both are only hints there.
+  know, and Sixel whenever it was built with it, so both are only hints there. Rex
+  answers even while nobody is attached.
 - 24-bit color is asked with XTGETTCAP (`RGB`, `Tc`). Only "yes" counts.
 - Nothing is sent when `TERM` is `dumb` or missing, without a terminal, from the
   background, or to Apple Terminal and the Linux console, which may show some of the
@@ -283,12 +283,11 @@ pixels, its own default, through the kernel as if it had been measured.
   discards what the user typed, and put back afterwards. Already raw stays raw.
   Ctrl+C still works, but a program that dies from it meanwhile can't put them back.
 - `select`, not `poll`: macOS doesn't support `poll` on `/dev/tty`.
+- **The clipboard** (OSC 52) is number 52 in the reply to DA1, for example from
+  Ghostty, foot and tmux. Its absence says nothing, so that is unknown.
 - **Shared memory** (Kitty `t=s`, not built yet) proves that the terminal shares this
   machine's memory. It will be off unless asked for, because it creates an object on
   the system.
-
-- **The clipboard** (OSC 52) is number 52 in the reply to DA1, for example from
-  Ghostty, foot and tmux. Its absence says nothing, so that is unknown.
 
 Colors of the theme and mode 2031 aren't asked yet.
 
@@ -334,8 +333,8 @@ the option in the same call as the clients, so the default is a certain "no".
 
 tmux sends links only to terminals that it knows to have them, and tells that list
 for each client (`client_termfeatures`). That can be less than the terminal can do:
-tmux 3.7c sends no links to Ghostty, which shows them. With another multiplexer around tmux, both
-are unknown, because that one decides too.
+tmux 3.7c sends no links to Ghostty, which shows them. With another multiplexer around
+tmux, both are unknown, because that one decides too.
 
 ## Detecting again
 
@@ -451,7 +450,7 @@ entries for terminals and multiplexers (chafa), walking parent processes
 
 Both are small and common. `unsafe` code stays in one module, `system`. The JSON
 output is written by hand from the report, so renaming a Rust field can't change
-the format by accident. It carries a `schema` number.
+the format by accident. It carries a `schema` number and the version of detty.
 
 ## Left out of the first version
 
@@ -480,7 +479,8 @@ Each step is one pull request, and usable by itself.
 7. **Live tests on Linux** (built): tmux on private sockets, and ssh in a container,
    inside the one CI job.
 
-CI is one Linux job, and the macOS part is tested by hand. The oldest supported Rust version is 1.88.
+CI is one Linux job, and the macOS part is tested by hand. The oldest supported Rust
+version is 1.88.
 
 ## Checking a change
 

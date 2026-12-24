@@ -21,7 +21,7 @@
 //! the terminal what it can do. What nobody was asked is [`Answer::NotAsked`].
 
 #[cfg(not(unix))]
-compile_error!("detty supports macOS and Linux");
+compile_error!("detty runs on macOS and Linux; Windows isn't supported yet");
 
 mod ancestry;
 mod detector;

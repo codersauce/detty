@@ -10,12 +10,14 @@ screen on this machine, and what can their terminal do?
 - **Without side effects.** It changes no settings, and gives back every key that was
   typed while it asked the terminal.
 
-For macOS and Linux. It is young: see [what is tested](#what-is-tested).
+It runs on macOS and Linux. **It doesn't compile on Windows yet**, which is planned for
+0.2.0; in WSL it is a Linux program. It is young: see
+[what is tested](#what-is-tested).
 
 ## The command
 
 ```sh
-cargo install --git https://github.com/codersauce/detty
+cargo install detty
 detty          # everything it found, and why
 detty --json
 ```
@@ -37,8 +39,7 @@ Screen 1
       + process tree: an ssh client on this machine has the other end of the connection
 ```
 
-Host names and addresses are hidden, so the output can go into a bug report.
-`--show-private` shows them. `--no-asking` asks neither tmux, Rex nor the terminal.
+Host names, device names and addresses are hidden. `--show-private` shows them. `--no-asking` asks neither tmux, Rex nor the terminal.
 
 ## The library
 
@@ -78,7 +79,7 @@ All of it is tested with described machines and terminal replies. On real ones:
 |---|---|
 | Ghostty on macOS, directly and in tmux | iTerm2, Apple Terminal, WezTerm, Windows Terminal, … |
 | Alacritty, foot, GNOME Terminal, kitty, Konsole, rxvt-unicode, Xfce Terminal and xterm on Linux, directly and in tmux | A Linux desktop that somebody uses |
-| macOS in Rex, with the questions to the terminal | What the terminal answers in Rex while two different devices look |
+| macOS in Rex, with the questions to the terminal, which Rex answers itself | Image formats in Rex other than Kitty's |
 | tmux 3.5 to 3.7: no, one and two clients, tmux in tmux | tmux with a client from another computer |
 | ssh to the same machine, and reverse tunnels | ssh from another computer, mosh and other connections |
 | macOS and Linux in a container and in CI | WSL, virtual machines, Kubernetes |
@@ -92,7 +93,14 @@ All of it is tested with described machines and terminal replies. On real ones:
 - A local terminal that is itself seen through VNC, a remote desktop or a browser
   counts as local.
 
-If detty is wrong on your machine, the output of `detty` is what a bug report needs.
+## If it is wrong
+
+Please [report it](https://github.com/codersauce/detty/issues/new?template=wrong-detection.yml)
+with the output of `detty --json` and what is true instead.
+
+Host names, device names and addresses are replaced by `<hidden>` in it. It still tells
+your system, the names and versions of your terminal and multiplexer, how you are
+connected, and the size of the window. Read it before you send it.
 
 ## Licence
 
