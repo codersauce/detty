@@ -22,6 +22,8 @@ const EXIT_CHECK: Duration = Duration::from_millis(1);
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RealSystem;
 
+impl super::sealed::Sealed for RealSystem {}
+
 impl System for RealSystem {
     fn platform(&self) -> Platform {
         if cfg!(target_os = "linux") {
