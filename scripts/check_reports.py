@@ -30,13 +30,17 @@ EXPECTED = {
         "terminal": ("Apple Terminal", "local", None, None, None, None),
         "iterm2": ("iTerm2", "local", True, True, True, True),
         "ghostty": ("Ghostty", "local", True, True, False, True),
-        "kitty": ("kitty", "local", True, True, False, True),
         "wezterm": ("WezTerm", "local", True, False, True, True),
     },
     "wsl": {
         "windows-terminal": ("Windows Terminal", "local", False, False, True, True),
         "console": (None, None, False, False, False, False),
     },
+}
+# These can't start on the machines in CI. They are listed, so that nobody takes them for
+# tested, but don't fail the run every night.
+CANT_START = {
+    "macos": {"kitty": "GitHub's Macs have no OpenGL 3.3"},
 }
 # Where tmux isn't tried.
 WITHOUT_TMUX = {"console"}
@@ -82,12 +86,16 @@ def main():
         print(f"{result:<11}{name} {version}  {why}")
         if result != "right" and "GITHUB_ACTIONS" in os.environ:
             print(f"::error::{name} on {system}: {result}. {why}")
+    failed = any(result != "right" for _, _, result, _ in rows)
+    for name, why in CANT_START.get(system, {}).items():
+        rows.append((name, "", "not tested", why))
+        print(f"{'not tested':<11}{name}  {why}")
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a") as file:
             print(f"### {system}\n\n| Terminal | Version | detty | |\n|---|---|---|---|", file=file)
             for row in rows:
                 print("|", " | ".join(row), "|", file=file)
-    sys.exit(any(result != "right" for _, _, result, _ in rows))
+    sys.exit(failed)
 
 
 main()

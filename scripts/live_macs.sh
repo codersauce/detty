@@ -47,11 +47,12 @@ start_ghostty() {
     open "$app"
 }
 
-start_kitty() { "$app/Contents/MacOS/kitty" --config NONE "$1"; }
-
 start_wezterm() { open -n "$app" --args --config check_for_updates=false start -- "$1"; }
 
-for one in terminal:Utilities/Terminal iterm2:iTerm ghostty:Ghostty kitty:kitty wezterm:WezTerm; do
+# Ghostty is first, because it opens its window only in front, and iTerm2 is last, because
+# macOS shows a question of its own there. kitty needs OpenGL 3.3, which these machines
+# don't have.
+for one in ghostty:Ghostty terminal:Utilities/Terminal wezterm:WezTerm iterm2:iTerm; do
     name=${one%%:*} app=/Applications/${one#*:}.app
     [ "$name" = terminal ] && app=/System$app
     echo "== $name"

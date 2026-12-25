@@ -62,8 +62,8 @@ jobs:
         timeout-minutes: 8
         run: |
           brew install --quiet tmux
-          brew install --quiet --cask iterm2 ghostty kitty wezterm
-      - name: detty in five terminals
+          brew install --quiet --cask iterm2 ghostty wezterm
+      - name: detty in four terminals
         timeout-minutes: 6
         run: |
           scripts/live_macs.sh target/release/detty out
