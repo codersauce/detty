@@ -55,7 +55,15 @@ for one in terminal:Utilities/Terminal iterm2:iTerm ghostty:Ghostty kitty:kitty 
     [ "$name" = terminal ] && app=/System$app
     echo "== $name"
     defaults read "$app/Contents/Info" CFBundleShortVersionString > "$out/$name.version"
-    "start_$name" "$(command_for "$name")"
+    # Without the mark of a download, macOS doesn't ask before the first start.
+    [ "$name" = terminal ] || xattr -dr com.apple.quarantine "$app"
+    # In the background, because `open` can wait for a window that never comes.
+    "start_$name" "$(command_for "$name")" > "$out/$name.log" 2>&1 &
     for _ in $(seq 40); do [ -e "$out/$name.done" ] && break; sleep 1; done
-    [ -e "$out/$name.done" ] || screencapture -x "$out/$name.png"
+    if [ ! -e "$out/$name.done" ]; then
+        echo "no report"
+        cat "$out/$name.log"
+        ps -axo pid,etime,comm | grep -i -e "$app" -e CoreServicesUIAgent | grep -v grep
+        screencapture -x "$out/$name.png"
+    fi
 done

@@ -26,7 +26,8 @@ EXPECTED = {
         "xfce": ("Xfce Terminal", "local", False, False, False, False),
     },
     "macos": {
-        "terminal": ("Apple Terminal", "local", False, False, False, False),
+        # It can show questions as text, so detty doesn't ask it.
+        "terminal": ("Apple Terminal", "local", None, None, None, None),
         "iterm2": ("iTerm2", "local", True, True, True, True),
         "ghostty": ("Ghostty", "local", True, True, False, True),
         "kitty": ("kitty", "local", True, True, False, True),
