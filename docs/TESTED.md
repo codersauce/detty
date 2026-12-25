@@ -90,13 +90,28 @@ for herdr-core.
 | The same with a kernel of our own, `6.18.33.2-custom`, and the code of `d3f0dec` | WSL, likely, by `WSL_DISTRO_NAME`; local; files not shared |
 | The same without `WSL_DISTRO_NAME` and `WSL_INTEROP` | a virtual machine; locality unknown; files not shared |
 
-**Two things were wrong:**
+**Two things were wrong, and are right since `b34504d`:**
 
 - **herdr-core 0.1.23** (`hc`) wasn't recognised. detty said Ghostty 1.3.2-dev, certain, because
   herdr-core is built with Ghostty's engine, and that answers. The locality was unknown, which is
   right, with a local viewer, a remote one, both, and as a service of systemd.
 - **LXTerminal, opened from a remote command channel,** inherited `SSH_CONNECTION`, and detty
   said remote (likely) for a window on the desktop.
+
+Both were tried again on the same day with the code of `b34504d`, together with what the
+changes could have broken. The computer had Ubuntu 24.04.5, and so had the virtual machine at
+the other end of ssh.
+
+| Path | detty says |
+|---|---|
+| GNOME Terminal 3.52.0 → herdr-core 0.1.23, with a local viewer, a remote one, both, and as a service of systemd | herdr-core, certain; who is attached and the locality unknown |
+| GNOME Terminal → herdr-core → tmux 3.4 | tmux, then herdr-core, both certain; locality unknown |
+| GNOME Terminal → herdr-core → ssh | Ghostty 1.3.2-dev, because only the engine's answer crosses ssh; remote |
+| LXTerminal 0.4.0, opened from a remote command channel | VTE terminal 7600, without ssh; locality unknown |
+| LXTerminal, opened on the desktop | the same |
+| GNOME Terminal → ssh | VTE terminal; remote, certain |
+| VS Code 1.151.1 → Remote-SSH 0.128.0 | VS Code; remote, certain |
+| The same after closing the window and opening it again, when the server has left its ssh login | VS Code; remote, likely, by `SSH_CONNECTION` alone |
 
 The last row is a limit that is still there: with such a kernel, only the variables tell that
 it is WSL, so a program that doesn't get them, as with `sudo`, doesn't know it.
@@ -133,6 +148,7 @@ tmux.
 | Windows Terminal | Windows | 1.18, 1.25 | 2026-12-25 | the separate run |
 | Windows Terminal | WSL2 | 1.25 | 2026-12-25 | the separate run |
 | VS Code | Windows | 1.151.1 | 2026-12-25 | the separate run |
+| VS Code, with Remote-SSH | Linux | 1.151.1 | 2026-12-25 | the VTE and Orca run, without tmux |
 | Old console window | Windows | Server 2022 and 2025, Windows 11 | 2026-12-25 | nightly |
 | Windows Terminal | WSL2 | 1.23 | 2026-12-24 | nightly |
 | Old console window, without tmux | WSL2 | Windows Server 2025 | 2026-12-24 | nightly only |
@@ -171,7 +187,7 @@ tmux.
 | Rex: its app here, and `ssh localhost` in it | 1.0.3 snapshot 2524 | 2026-12-24/25 | by a person |
 | Rex: a block on another machine | | **not tested** | |
 | herdr, on either side of ssh | 0.9.5 | 2026-12-24/25 | by a person |
-| herdr-core | 0.1.23 | 2026-12-25 | the VTE and Orca run; **not recognised** with the code of `d3f0dec` |
+| herdr-core | 0.1.23 | 2026-12-25 | the VTE and Orca run, also with tmux 3.4 in it |
 | Zellij, on either side of ssh | 0.46.2 | 2026-12-24/25 | by a person |
 | GNU Screen, WezTerm's multiplexer, abduco, dtach | | **not tested** | |
 
@@ -208,4 +224,5 @@ tmux.
 | Git Bash → ssh → tmux | 2026-12-25 |
 | Ghostty → ssh | **not tested** |
 | Ghostty → ssh → tmux | **not tested** |
-| VS Code → ssh | **not tested** |
+| VS Code → ssh | 2026-12-25 |
+| herdr-core → tmux | 2026-12-25 |
