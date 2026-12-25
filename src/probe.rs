@@ -558,6 +558,14 @@ fn add_name(report: &mut Report, name: Name, version: Option<String>) {
         match name {
             Name::Terminal(kind) => {
                 if let Some(Layer::Terminal(terminal)) = screen.path.last_mut() {
+                    let is_exact = |known: &TerminalKind| quirks::is_built_with_vte(*known);
+                    if kind == TerminalKind::Vte && terminal.kind.value().is_some_and(is_exact) {
+                        // The version is that of VTE, too.
+                        terminal
+                            .kind
+                            .note(Source::Terminal, "it says that it is VTE");
+                        return;
+                    }
                     terminal.kind.weigh(told(kind, said));
                     if let Some(version) = version.clone() {
                         terminal.version.weigh(version);

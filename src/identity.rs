@@ -35,6 +35,7 @@ pub(crate) fn parse(text: &str) -> Option<Identity> {
         "mlterm" => Name::Terminal(Term::Mlterm),
         "rio" => Name::Terminal(Term::Rio),
         "rxvt-unicode" => Name::Terminal(Term::Urxvt),
+        "vte" => Name::Terminal(Term::Vte),
         "wezterm" => Name::Terminal(Term::WezTerm),
         "xterm" => Name::Terminal(Term::Xterm),
         "herdr" => Name::Multiplexer(Mux::Herdr),
@@ -64,6 +65,10 @@ mod tests {
         assert_eq!(
             read("tmux 3.7c"),
             Some((Name::Multiplexer(Mux::Tmux), Some("3.7c".into())))
+        );
+        assert_eq!(
+            read("VTE(7600)"),
+            Some((Name::Terminal(Term::Vte), Some("7600".into())))
         );
         assert_eq!(read("foot"), Some((Name::Terminal(Term::Foot), None)));
     }

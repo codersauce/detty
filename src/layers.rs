@@ -4,7 +4,7 @@ use std::net::IpAddr;
 
 use crate::{
     ancestry::Ancestry,
-    environment::{self, SshLogin},
+    environment::{self, SshLogin, TERM_PROGRAM_VERSION, VTE_VERSION},
     fact::{
         Certainty::{Certain, Hint, Likely},
         Claims, Fact, Source,
@@ -17,6 +17,7 @@ use crate::{
     },
     private::Private,
     programs::{Recognised, Role},
+    quirks,
     report::{
         Connection, Host, Layer, Multiplexer, MultiplexerKind, Screen, Terminal, TerminalKind,
         Transport,
@@ -119,6 +120,7 @@ pub(crate) fn multiplexer<S: System>(
     let version = match session.as_ref().ok().and_then(|told| told.version.clone()) {
         Some(version) => Fact::known(version, Certain, Source::Multiplexer, "it was asked"),
         None => version_from_environment(
+            TERM_PROGRAM_VERSION,
             kind.value()
                 .and_then(|kind| environment::multiplexer_version(viewpoint, *kind)),
         ),
@@ -269,27 +271,32 @@ fn terminal<S: System>(viewpoint: &Viewpoint<'_, S>, nearest: Option<Recognised>
         told = Some((*kind, version.clone()));
     }
     environment::claim_terminal(viewpoint, &mut claims);
+    claims.prefer_exact(&TerminalKind::Vte, |kind| quirks::is_built_with_vte(*kind));
 
     let kind = claims.decide("nothing names the terminal");
     let version = match (kind.value(), told) {
         (Some(kind), Some((told_kind, Some(version)))) if *kind == told_kind => {
             Fact::known(version, Certain, Source::Multiplexer, "it said so")
         }
-        (Some(kind), _) => {
-            version_from_environment(environment::terminal_version(viewpoint, *kind))
+        (Some(TerminalKind::Vte), _) => {
+            version_from_environment(VTE_VERSION, environment::vte_version(viewpoint))
         }
+        (Some(kind), _) => version_from_environment(
+            TERM_PROGRAM_VERSION,
+            environment::terminal_version(viewpoint, *kind),
+        ),
         (None, _) => Claims::new().decide(NO_VERSION),
     };
     Terminal { kind, version }
 }
 
-fn version_from_environment(version: Option<String>) -> Fact<String> {
+fn version_from_environment(variable: &str, version: Option<String>) -> Fact<String> {
     match version {
         Some(version) => Fact::known(
             version,
             Hint,
             Source::Environment,
-            "TERM_PROGRAM_VERSION has the version",
+            format!("{variable} has the version"),
         ),
         None => Claims::new().decide(NO_VERSION),
     }

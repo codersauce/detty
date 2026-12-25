@@ -4,6 +4,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/). Before 1.0, a new minor
 version can change the interface.
 
+## [Unreleased]
+
+### Added
+
+- `TerminalKind::Vte`: a terminal that is built with VTE, if nothing tells which one. detty
+  knows it by `VTE_VERSION` and by its answer, also over ssh. GNOME Terminal and Xfce
+  Terminal keep their own names. The version is that of VTE, as a number: 7600 is 0.76.0.
+- `TerminalKind::Orca`, by `TERM_PROGRAM`, and that it shows links. Where its screen is stays
+  unknown, because Orca can show its sessions on another machine.
+
 ## [0.2.0] - 2026-12-25
 
 detty now runs on Windows, and doesn't take the Windows console for the terminal any more.
