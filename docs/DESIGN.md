@@ -146,7 +146,7 @@ pub enum Layer { Multiplexer(Multiplexer), Connection(Connection), Terminal(Term
   sees one connection, so it counts one screen. `TERM` crosses ssh and can at least
   hint at the multiplexer.
 - **No client attached** is a known, empty list. A multiplexer that doesn't say
-  who is attached (Zellij, screen, herdr) gives an unknown list.
+  who is attached (Zellij, screen, herdr, herdr-core) gives an unknown list.
 - **Nested multiplexers:** each client of the inner one is followed to the next
   server, and that server is asked again, up to a fixed depth.
 
@@ -251,7 +251,12 @@ Rex time limit and stops above 32 sessions or 128 terminal blocks.
   If it doesn't, files aren't shared, and we can't conclude anything about the
   screen from how it reached the server: unknown.
 
-**Zellij, screen, herdr.** Recognised, but they don't tell who is attached.
+**Zellij, screen, herdr, herdr-core.** Recognised, but they don't tell who is attached.
+
+herdr-core (`hc`) also hides behind another name: it is built with Ghostty's engine, so it
+answers `ghostty 1.3.2-dev` and sets `TERM_PROGRAM=ghostty`. Its process or `HC_TERMINAL_ID`
+tells, and then the answer doesn't name the terminal. At the other end of an ssh login
+neither can be seen, so there it still looks like Ghostty.
 
 **Cell size from a multiplexer** is only a hint. tmux uses 16x32 pixels when no terminal
 has told it a size ([source](https://github.com/tmux/tmux/blob/3.7c/window.c#L419)), and
@@ -487,7 +492,7 @@ the format by accident. It carries a `schema` number and the version of detty.
 ## Left out of the first version
 
 - Windows. See [the plan](#windows).
-- Asking Zellij, screen and herdr for clients: they don't offer it.
+- Asking Zellij, screen, herdr and herdr-core for clients: they don't offer it.
 - Names of hops before the last one.
 - utmp and systemd-logind as further signs of a login. The process tree already
   covers `sudo` and `su`, and both go stale behind a multiplexer.

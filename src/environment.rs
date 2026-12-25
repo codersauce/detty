@@ -45,6 +45,7 @@ pub(crate) fn multiplexers(viewpoint: &Viewpoint<'_, impl System>) -> Vec<Marker
         ("STY", Mux::Screen),
         ("ZELLIJ", Mux::Zellij),
         ("HERDR_ENV", Mux::Herdr),
+        ("HC_TERMINAL_ID", Mux::HerdrCore),
         ("REX_BLOCK", Mux::Rex),
         ("ABDUCO_SESSION", Mux::Abduco),
     ] {
