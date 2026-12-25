@@ -79,7 +79,9 @@ function Try-It([string] $name, [scriptblock] $start) {
 
 Try-It 'console' { Start-Process conhost.exe "cmd.exe /c $inside console $Folder $Program" }
 if ($terminal) {
-    Try-It 'windows-terminal' { Start-Process wt.exe "-w new cmd.exe /c $inside windows-terminal $Folder $Program" }
+    # Without the short command, which isn't there for every account, from its own folder.
+    $wt = if (Get-Command wt.exe -ErrorAction SilentlyContinue) { 'wt.exe' } else { "$($terminal.InstallLocation)\wt.exe" }
+    Try-It 'windows-terminal' { Start-Process $wt "-w new cmd.exe /c $inside windows-terminal $Folder $Program" }
 }
 Try-It 'git-bash' { Start-GitBash 'git-bash' "sh $script git-bash $arguments" }
 Try-It 'git-bash-pipes' { Start-GitBash 'git-bash-pipes' "sh $script git-bash-pipes $arguments" 'disable_pcon' }
