@@ -56,6 +56,11 @@ enum Shape {
 #[derive(Debug, Default)]
 pub(super) struct Scanner {
     pending: Vec<u8>,
+    /// Where reads ended in `pending`.
+    pending_ends: Vec<usize>,
+    /// How many bytes were given back so far, and where reads ended between them.
+    returned: usize,
+    returned_ends: Vec<usize>,
     in_paste: bool,
 }
 
@@ -63,6 +68,7 @@ impl Scanner {
     /// Takes bytes, adds replies to `replies`, and returns the rest.
     pub(super) fn feed(&mut self, bytes: &[u8], replies: &mut Vec<Reply>) -> Vec<u8> {
         self.pending.extend_from_slice(bytes);
+        self.pending_ends.push(self.pending.len());
         let mut rest = Vec::new();
         let mut position = 0;
         while position < self.pending.len() {
@@ -71,6 +77,7 @@ impl Scanner {
                 Shape::Incomplete => break,
                 Shape::Reply(reply, length) => {
                     replies.push(reply);
+                    self.note_ends(position, length, 0);
                     position += length;
                     continue;
                 }
@@ -82,15 +89,42 @@ impl Scanner {
                 _ => {}
             }
             rest.extend_from_slice(&ahead[..length]);
+            self.note_ends(position, length, length);
             position += length;
         }
         self.pending.drain(..position);
+        self.pending_ends.retain(|end| *end > position);
+        for end in &mut self.pending_ends {
+            *end -= position;
+        }
         rest
+    }
+
+    /// Notes the reads that ended in this part of `pending`, of which `returned` bytes are
+    /// given back: all of it, or nothing if it is a reply.
+    fn note_ends(&mut self, start: usize, length: usize, returned: usize) {
+        for end in &self.pending_ends {
+            if (start + 1..=start + length).contains(end) {
+                let end = self.returned + (end - start).min(returned);
+                self.returned_ends.push(end);
+            }
+        }
+        self.returned += returned;
     }
 
     /// The bytes that were held back because they could have become a reply.
     pub(super) fn finish(&mut self) -> Vec<u8> {
+        self.note_ends(0, self.pending.len(), self.pending.len());
+        self.pending_ends.clear();
         std::mem::take(&mut self.pending)
+    }
+
+    /// Where a read ended between two bytes that were given back, in order.
+    pub(super) fn read_ends(&self) -> Vec<usize> {
+        let mut ends = self.returned_ends.clone();
+        ends.retain(|end| (1..self.returned).contains(end));
+        ends.dedup();
+        ends
     }
 }
 
@@ -251,6 +285,39 @@ mod tests {
         }
         rest.extend(scanner.finish());
         (replies, rest)
+    }
+
+    #[test]
+    fn the_end_of_a_read_is_kept_between_typed_bytes() {
+        const NONE: [usize; 0] = [];
+        let ends = |parts: &[&[u8]]| {
+            let mut scanner = Scanner::default();
+            for part in parts {
+                scanner.feed(part, &mut Vec::new());
+            }
+            scanner.finish();
+            scanner.read_ends()
+        };
+        // Esc and then a colon, or Alt and a colon. Esc could become a reply.
+        assert_eq!(ends(&[b"\x1b", b":"]), [1]);
+        assert_eq!(ends(&[b"\x1b:"]), NONE);
+        // Held back over several reads, and until the end.
+        assert_eq!(ends(&[b"a\x1b", b"[", b"?1", b"x"]), [2, 3, 5]);
+        assert_eq!(ends(&[b"ab", b"\x1b", b"["]), [2, 3]);
+        // A reply doesn't count, wherever the reads end.
+        assert_eq!(ends(&[b"a\x1b[?0u", b"b"]), [1]);
+        assert_eq!(ends(&[b"a\x1b[?", b"0ub"]), [1]);
+        assert_eq!(ends(&[b"\x1b[?0u", b"ab", b"\x1b[?0u"]), NONE);
+        assert_eq!(ends(&[b"a", b"", b"b"]), [1]);
+        assert_eq!(ends(&[]), NONE);
+        // Without replies, every read ends where it ended.
+        let typed = b"ab\x1b[A\x1b[1;2R\x1bP\x1b[97;5u";
+        for first in 1..typed.len() {
+            for second in first + 1..typed.len() {
+                let parts = [&typed[..first], &typed[first..second], &typed[second..]];
+                assert_eq!(ends(&parts), [first, second]);
+            }
+        }
     }
 
     #[test]
