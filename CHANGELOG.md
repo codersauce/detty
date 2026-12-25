@@ -18,6 +18,12 @@ version can change the interface.
 - WSL with a kernel that doesn't name Microsoft is known by `WSL_DISTRO_NAME` or
   `WSL_INTEROP`. So detty knows there, too, that Windows uses different paths.
 
+### Fixed
+
+- A terminal window that was opened from an ssh login inherits `SSH_CONNECTION`, and detty
+  took it for remote if it didn't know the terminal. Now it is unknown if no ssh server is
+  among the parents and there is a display on this machine.
+
 ## [0.2.0] - 2026-12-25
 
 detty now runs on Windows, and doesn't take the Windows console for the terminal any more.

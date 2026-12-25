@@ -23,6 +23,16 @@ use crate::{
 const FROM_HERE_OR_TUNNEL: &str =
     "this connection comes from this machine itself, or through a tunnel that ends here";
 
+/// Whether the variables of an ssh login are probably left over: all parents are known, none
+/// of them is an ssh server, and there is a display here. So it looks like a window that was
+/// opened from an ssh login. The parents alone don't decide, because some servers leave the
+/// login that started them, and their screens are still remote.
+pub(crate) fn is_left_over<S: System>(viewpoint: &Viewpoint<'_, S>, ancestry: &Ancestry) -> bool {
+    ancestry.found.is_empty()
+        && ancestry.end == End::FirstProcess
+        && environment::has_display_here(viewpoint)
+}
+
 /// Decides from the parents of a process, and else from its variables.
 pub(crate) fn of_process<S: System>(
     viewpoint: &Viewpoint<'_, S>,
@@ -33,6 +43,8 @@ pub(crate) fn of_process<S: System>(
 ) -> Fact<Locality> {
     let subject = viewpoint.subject();
     let mut claims = Claims::new();
+    let left_over = login.filter(|_| is_left_over(viewpoint, ancestry));
+    let login = login.filter(|_| left_over.is_none());
     let nearest = ancestry.found.first();
     match nearest.map(|found| (found, found.role)) {
         Some((found, Role::Terminal(kind))) => {
@@ -97,6 +109,16 @@ pub(crate) fn of_process<S: System>(
         }
         _ => {
             claims.note(Source::ProcessTree, ancestry.end.describe());
+            if let Some(login) = left_over {
+                claims.note(
+                    Source::Environment,
+                    format!(
+                        "{} is set, but no ssh server is a parent of {subject} and there is a \
+                         display here, so it was probably inherited",
+                        login.variable
+                    ),
+                );
+            }
             claim_from_environment(viewpoint, host, login, &mut claims);
         }
     }

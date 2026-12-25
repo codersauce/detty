@@ -157,6 +157,41 @@ fn ssh_to_the_same_address_is_unknown() {
 }
 
 #[test]
+fn a_window_does_not_become_remote_by_an_inherited_login() {
+    let window = |login: &str| {
+        FakeSystem::linux()
+            .parents(&["bash", "some-new-terminal", "systemd"])
+            .variable("SSH_CONNECTION", login)
+    };
+    let path = |report: &Report| only_screen(report).path.len();
+    for login in [REMOTE_LOGIN, "127.0.0.1 50000 127.0.0.1 22"] {
+        for (display, value) in [("DISPLAY", ":0"), ("WAYLAND_DISPLAY", "wayland-0")] {
+            let report = detect(window(login).variable(display, value));
+            assert!(is_open(&report), "{display}");
+            assert_eq!(path(&report), 1, "only the terminal");
+            let evidence = report.locality.evidence();
+            assert!(
+                evidence
+                    .iter()
+                    .any(|one| { one.observation.starts_with("SSH_CONNECTION is set, but") })
+            );
+        }
+    }
+    // Some servers leave the login that started them, such as the one of VS Code.
+    let detached = window(REMOTE_LOGIN);
+    let forwarded = window(REMOTE_LOGIN).variable("DISPLAY", "localhost:10.0");
+    let over_ssh = FakeSystem::linux()
+        .parents(&["bash", "sshd-session"])
+        .variable("SSH_CONNECTION", REMOTE_LOGIN)
+        .variable("DISPLAY", ":0");
+    for system in [detached, forwarded, over_ssh] {
+        let report = detect(system);
+        assert_eq!(report.locality.value(), Some(&Overall::Remote));
+        assert_eq!(path(&report), 2, "ssh and the terminal");
+    }
+}
+
+#[test]
 fn nothing_found_is_unknown_and_never_local() {
     for system in [
         FakeSystem::linux(),
