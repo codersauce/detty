@@ -102,7 +102,7 @@ fn socket_of(system: &impl System, server: u32) -> Option<String> {
         .process_variable(server, "TMUX_TMPDIR")
         .filter(|folder| folder.starts_with('/'))
         .unwrap_or_else(|| "/tmp".into());
-    Some(format!("{folder}/tmux-{}/{name}", system.user_id()))
+    Some(format!("{folder}/tmux-{}/{name}", system.user_id()?))
 }
 
 /// What is known about the pane that the program is in.

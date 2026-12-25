@@ -14,7 +14,7 @@ use crate::{
     quirks,
     report::{Capabilities, CellSize, Found, Overall, Report},
     screens::{self, Explorer, Surroundings},
-    system::{RealSystem, System, WindowSize, tty::Tty},
+    system::{RealSystem, System, Tty, WindowSize},
     viewpoint::Viewpoint,
 };
 

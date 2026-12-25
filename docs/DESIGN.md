@@ -455,16 +455,17 @@ entries for terminals and multiplexers (chafa), walking parent processes
 
 | Crate | Licence | Why |
 |---|---|---|
-| `libc` | MIT or Apache-2.0 | Process table on macOS, window size, terminal modes |
+| `libc`, not on Windows | MIT or Apache-2.0 | Process table on macOS, window size, terminal modes |
+| `windows-sys`, only on Windows | MIT or Apache-2.0 | Window size, host name, and later the modes of the console |
 | `serde_json` | MIT or Apache-2.0 | `--json`, and reading Rex's answers |
 
-Both are small and common. `unsafe` code stays in one module, `system`. The JSON
+All are common, and small with the few features that detty takes from `windows-sys`. `unsafe` code stays in one module, `system`. The JSON
 output is written by hand from the report, so renaming a Rust field can't change
 the format by accident. It carries a `schema` number and the version of detty.
 
 ## Left out of the first version
 
-- Windows. The types leave room for it.
+- Windows. See [the plan](#windows).
 - Asking Zellij, screen and herdr for clients: they don't offer it.
 - Names of hops before the last one.
 - utmp and systemd-logind as further signs of a login. The process tree already
@@ -473,6 +474,50 @@ the format by accident. It carries a `schema` number and the version of detty.
 - Drawing, encoding images, or choosing for the program. detty says what is
   possible.
 - `NO_COLOR` and `FORCE_COLOR`: they are wishes, not facts about the terminal.
+
+## Windows
+
+Planned for 0.2.0 in two steps: first it compiles and is honest about what it doesn't
+know, then it asks the terminal through the console. What each method of `System` does:
+
+| Method | On Windows in 0.2.0 |
+|---|---|
+| `platform`, `variable`, `process_id` | as everywhere |
+| `read_file`, `read_link`, `path_exists` | as everywhere; nothing uses them there yet |
+| `run` | the same, but another thread reads, because a pipe has no time limit here. A program without a console doesn't show one for a moment |
+| `window_size` | `GetConsoleScreenBufferInfo` of the output, the error output, or the console of the input. No pixels: ConPTY can make up a font size |
+| `host_name` | `GetComputerNameExW` |
+| `user_id` | nothing. Users have a security identifier (SID), not a number |
+| `process`, `process_variable`, `process_arguments`, `own_processes` | nothing. The answers that need them say "not asked" |
+| `tcp_connections` | nothing, as above |
+| `kernel_reports_virtual_machine` | nothing. "Not asked", as for containers |
+
+So variables decide alone: `SSH_CONNECTION` means remote (likely), and without it the
+place of the screen is "not asked". `WT_SESSION` is a hint for Windows Terminal, but a
+program that is started from it in another window has the variable, too.
+
+**The user.** `user_id` is only used for tmux's folder, `tmux-1000`, so it has no meaning
+on Windows. When detty lists the processes of the user there, the comparison of SIDs
+belongs inside `own_processes`, and no new public type is needed.
+
+**Before the second step, these are to be tried on real Windows**, because the answers
+decide how it is built. None of this has been tried yet:
+
+- ConPTY sits between the program and the terminal. For each question: does the terminal
+  answer it, or ConPTY, or nobody? An answer of ConPTY must not count as the terminal's.
+  A test program that is itself the terminal behind ConPTY, and never answers, shows it.
+- The same in Windows Terminal, in the old console window, and over Windows' own OpenSSH
+  server, which has a ConPTY of its own.
+- Git Bash (mintty): the streams can be pipes there. `TERM` is set, and a program can
+  have a hidden console with another size than the window.
+- `TERM` is usually missing on Windows, which means "dumb" elsewhere. Whether the console
+  takes `ENABLE_VIRTUAL_TERMINAL_PROCESSING` has to decide instead.
+- Keys that are typed meanwhile: `ReadConsoleInputW` gives key events, and with
+  `ENABLE_VIRTUAL_TERMINAL_INPUT` the replies come as such events, too.
+
+**Not in 0.2.0:** parent processes, TCP connections, and Windows Terminal as the default
+terminal, where the shell isn't its child. A parent's ID can belong to a newer process, so
+the times when both started have to be compared.
 
 ## Order of work
 

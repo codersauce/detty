@@ -17,6 +17,7 @@ pub(crate) fn report(report: &Report, privacy: Privacy) -> String {
     let system = match report.host.platform {
         Platform::Linux => "Linux",
         Platform::MacOs => "macOS",
+        Platform::Windows => "Windows",
         _ => "an unsupported system",
     };
     page.line("system", system);

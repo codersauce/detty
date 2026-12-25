@@ -79,6 +79,12 @@ impl FakeSystem {
         Self::new(Platform::MacOs)
     }
 
+    /// A Windows machine where nothing is known yet.
+    #[must_use]
+    pub fn windows() -> Self {
+        Self::new(Platform::Windows)
+    }
+
     fn new(platform: Platform) -> Self {
         Self {
             platform,
@@ -303,8 +309,8 @@ impl System for FakeSystem {
             .collect()
     }
 
-    fn user_id(&self) -> u32 {
-        Self::USER_ID
+    fn user_id(&self) -> Option<u32> {
+        (self.platform != Platform::Windows).then_some(Self::USER_ID)
     }
 
     fn run(

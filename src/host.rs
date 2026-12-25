@@ -70,6 +70,9 @@ fn container(system: &impl System, wsl: bool) -> Fact<Container> {
                 "macOS has no containers; those of Docker and others run Linux",
             );
         }
+        Platform::Windows => {
+            return claims.not_asked("detty doesn't look for containers on Windows yet");
+        }
         Platform::Other => return claims.decide("this system isn't supported yet"),
     }
 
@@ -167,6 +170,9 @@ fn machine(system: &impl System, wsl: bool) -> Fact<Machine> {
             Source::System,
             "the kernel release names Microsoft",
         );
+    }
+    if system.platform() == Platform::Windows {
+        return claims.not_asked("detty doesn't look for virtual machines on Windows yet");
     }
     if let Some(virtual_machine) = system.kernel_reports_virtual_machine() {
         let (machine, observation) = if virtual_machine {
