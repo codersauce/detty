@@ -2,8 +2,8 @@
 //! invented; the addresses come from the ranges reserved for documentation.
 
 use detty::{
-    Answer, Certainty, Colors, Detector, Layer, Locality, MultiplexerKind, Overall, Probe, Report,
-    Screen, Stance, Support, TerminalKind, Transport, WindowSize,
+    Answer, Certainty, Colors, Detector, Layer, Locality, MultiplexerKind, Nearest, Overall, Probe,
+    Report, Screen, Stance, Support, TerminalKind, Transport, WindowSize,
     json::{self, Privacy},
     system::{FakeSystem, Platform},
 };
@@ -312,6 +312,63 @@ fn a_container_does_not_share_files() {
             .file("/.dockerenv", ""),
     );
     assert_eq!(as_first_process.screens.certainty(), Some(Certainty::Hint));
+}
+
+#[test]
+fn term_tells_about_rex_only_on_the_other_side_of_ssh() {
+    let rex = |system: FakeSystem| {
+        let report = detect(system.variable("TERM", "xterm-rex"));
+        only_screen(&report)
+            .path
+            .iter()
+            .find_map(|layer| match layer {
+                Layer::Multiplexer(found) => {
+                    Some((found.kind.value().copied()?, found.kind.certainty()?))
+                }
+                _ => None,
+            })
+    };
+    let login = FakeSystem::linux()
+        .parents(&["bash", "sshd"])
+        .variable("SSH_CONNECTION", REMOTE_LOGIN);
+    assert_eq!(rex(login), Some((MultiplexerKind::Rex, Certainty::Likely)));
+    // Another terminal that was started in Rex, with an old value.
+    assert_eq!(rex(FakeSystem::linux().parents(&["bash", "kitty"])), None);
+}
+
+#[test]
+fn an_inherited_vte_version_does_not_hide_rex_over_ssh() {
+    let report = detect(
+        FakeSystem::linux()
+            .parents(&["bash", "sshd"])
+            .variable("SSH_CONNECTION", REMOTE_LOGIN)
+            .variable("TERM", "xterm-rex")
+            .variable("VTE_VERSION", "7600"),
+    );
+    let Some(Nearest::Multiplexer(nearest)) = report.nearest() else {
+        panic!("Rex gets what the program writes");
+    };
+    assert_eq!(nearest.kind.value(), Some(&MultiplexerKind::Rex));
+    assert_eq!(nearest.kind.certainty(), Some(Certainty::Likely));
+    // The variable can only be about what is behind Rex, and is no more than a hint.
+    let Some(Layer::Terminal(behind)) = only_screen(&report).path.last() else {
+        panic!("the path must end at a terminal");
+    };
+    assert_eq!(behind.kind.value(), Some(&TerminalKind::Vte));
+    assert_eq!(behind.kind.certainty(), Some(Certainty::Hint));
+}
+
+#[test]
+fn wsl_with_another_kernel_does_not_share_files_with_windows() {
+    let report = detect(
+        FakeSystem::linux()
+            .parents(&["bash"])
+            .file("/proc/sys/kernel/osrelease", "6.12.1-custom\n")
+            .variable("WSL_DISTRO_NAME", "example")
+            .variable("WT_SESSION", "example"),
+    );
+    assert_eq!(report.locality.value(), Some(&Overall::Local));
+    assert_eq!(only_screen(&report).shares_files.value(), Some(&false));
 }
 
 #[test]

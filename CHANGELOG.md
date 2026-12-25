@@ -13,6 +13,10 @@ version can change the interface.
   Terminal keep their own names. The version is that of VTE, as a number: 7600 is 0.76.0.
 - `TerminalKind::Orca`, by `TERM_PROGRAM`, and that it shows links. Where its screen is stays
   unknown, because Orca can show its sessions on another machine.
+- Rex at the other end of an ssh login is known by `TERM=xterm-rex`, without asking the
+  terminal.
+- WSL with a kernel that doesn't name Microsoft is known by `WSL_DISTRO_NAME` or
+  `WSL_INTEROP`. So detty knows there, too, that Windows uses different paths.
 
 ## [0.2.0] - 2026-12-25
 
