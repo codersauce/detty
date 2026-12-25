@@ -148,6 +148,14 @@ jobs:
         with:
           persist-credentials: false
       - run: cargo build --locked --release
+      # For people without Rust: docs/WINDOWS_ROUND.md.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.system == 'windows-2025'
+        with:
+          name: detty-windows
+          path: target/release/detty.exe
+          if-no-files-found: error
+          retention-days: 14
       - name: detty in terminals and over ssh
         timeout-minutes: 8
         run: scripts/live_windows/run.ps1 -Program target/release/detty.exe -Folder out

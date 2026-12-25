@@ -93,7 +93,8 @@ if ($options) {
     Try-It 'ssh-from-git-bash' {
         $file = Join-Path $env:RUNNER_TEMP 'ssh.sh'
         $words = "$ssh $options $inside ssh-from-git-bash $Folder $Program".Split(' ')
-        Set-Content -NoNewline $file (($words | ForEach-Object { "'$_'" }) -join ' ')
+        # Without a line end of Windows, which would become part of the last word.
+        [IO.File]::WriteAllText($file, (($words | ForEach-Object { "'$_'" }) -join ' '))
         Start-GitBash 'ssh-from-git-bash' "sh $(For-Bash $file)"
     }
 }
