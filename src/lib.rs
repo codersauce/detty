@@ -20,8 +20,8 @@
 //! system, and asks tmux and Rex who is attached. [`Detector::ask_terminal`] asks
 //! the terminal what it can do. What nobody was asked is [`Answer::NotAsked`].
 
-#[cfg(not(unix))]
-compile_error!("detty runs on macOS and Linux; Windows isn't supported yet");
+#[cfg(not(any(unix, windows)))]
+compile_error!("detty runs on macOS, Linux and Windows");
 
 mod ancestry;
 mod detector;

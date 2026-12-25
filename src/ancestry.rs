@@ -2,7 +2,7 @@
 
 use crate::{
     programs::{Recognised, Role, recognise},
-    system::System,
+    system::{Platform, System},
 };
 
 /// Real process trees are far shallower; this only stops a loop.
@@ -25,6 +25,7 @@ pub(crate) enum End {
     HiddenParent,
     Unreadable,
     TooDeep,
+    NotAsked,
 }
 
 impl End {
@@ -37,6 +38,7 @@ impl End {
             }
             Self::Unreadable => "a parent can't be read",
             Self::TooDeep => "the process tree is too deep",
+            Self::NotAsked => "detty doesn't look at parent processes on Windows yet",
         }
     }
 }
@@ -44,6 +46,10 @@ impl End {
 /// Walks from the parent of `start` upwards.
 pub(crate) fn walk(system: &impl System, start: u32) -> Ancestry {
     let mut found = Vec::new();
+    if system.platform() == Platform::Windows {
+        let end = End::NotAsked;
+        return Ancestry { found, end };
+    }
     let end = walk_into(system, start, &mut found);
     Ancestry { found, end }
 }

@@ -10,7 +10,8 @@ screen on this machine, and what can their terminal do?
 - **Without side effects.** It changes no settings, and gives back every key that was
   typed while it asked the terminal.
 
-It runs on macOS and Linux. **It doesn't compile on Windows yet**, which is planned for
+It runs on macOS and Linux. **On Windows it only reads variables, the window size and the
+host name so far**, and says "not asked" about the rest, which is planned for
 0.2.0; in WSL it is a Linux program. It is young: see
 [what is tested](#what-is-tested).
 

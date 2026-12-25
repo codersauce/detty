@@ -19,6 +19,7 @@ use crate::{
     report::{
         CellSize, Colors, Layer, Multiplexer, MultiplexerKind, Report, Support, TerminalKind,
     },
+    system::Platform,
 };
 
 /// Something the terminal can be asked.
@@ -44,6 +45,9 @@ pub enum Question {
     /// after its reply. It also announces Sixel.
     Attributes,
 }
+
+/// Why nothing is asked on Windows.
+pub(crate) const NO_WINDOWS_CONSOLE: &str = "detty can't ask a Windows console yet";
 
 impl Question {
     const ALL: [Self; 8] = [
@@ -471,6 +475,9 @@ fn add_name(report: &mut Report, name: Name, version: Option<String>) {
 
 /// Some terminals would show the questions as text.
 fn reason_to_skip(report: &Report) -> Option<&'static str> {
+    if report.dumb && report.host.platform == Platform::Windows {
+        return Some(NO_WINDOWS_CONSOLE);
+    }
     if report.dumb {
         return Some("TERM is missing or dumb, so the questions could appear as text");
     }

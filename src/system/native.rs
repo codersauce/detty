@@ -1,20 +1,23 @@
-//! The real machine. The only module with `unsafe` code.
+//! The real machine. What differs most between systems is in `unix` and `windows`.
 
 use std::{
     fs,
     io::{ErrorKind, Read},
-    os::fd::AsRawFd,
     process::{Child, Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
 
+#[cfg(unix)]
+use super::unix as os;
+#[cfg(windows)]
+use super::windows as os;
 use super::{CommandError, Platform, Process, System, TcpConnection, WindowSize};
 
 /// Files that detection reads are tiny; anything longer is cut off here.
 const MAX_FILE_BYTES: u64 = 64 * 1024;
 /// Rex describes a block, with its whole interface, in about 100 KB.
-const MAX_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
+pub(super) const MAX_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
 /// How often we look whether a program that closed its output has ended.
 const EXIT_CHECK: Duration = Duration::from_millis(1);
 
@@ -30,6 +33,8 @@ impl System for RealSystem {
             Platform::Linux
         } else if cfg!(target_os = "macos") {
             Platform::MacOs
+        } else if cfg!(windows) {
+            Platform::Windows
         } else {
             Platform::Other
         }
@@ -60,7 +65,9 @@ impl System for RealSystem {
     }
 
     fn own_processes(&self) -> Vec<Process> {
-        processes::own(self.user_id())
+        self.user_id()
+            .map(processes::own)
+            .unwrap_or_default()
             .into_iter()
             .filter_map(processes::read)
             .collect()
@@ -70,9 +77,8 @@ impl System for RealSystem {
         processes::tcp_connections(id)
     }
 
-    fn user_id(&self) -> u32 {
-        // SAFETY: this call has no arguments and can't fail.
-        unsafe { libc::getuid() }
+    fn user_id(&self) -> Option<u32> {
+        os::user_id()
     }
 
     fn run(
@@ -122,14 +128,7 @@ impl System for RealSystem {
     }
 
     fn host_name(&self) -> Option<String> {
-        let mut buffer = [0u8; 256];
-        // SAFETY: the pointer and length describe `buffer`, which outlives the call.
-        let result = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) };
-        if result != 0 {
-            return None;
-        }
-        let name = text_until_nul(&buffer);
-        (!name.is_empty()).then_some(name)
+        os::host_name().filter(|name| !name.is_empty())
     }
 
     #[cfg(target_os = "macos")]
@@ -156,60 +155,29 @@ impl System for RealSystem {
     }
 
     fn window_size(&self) -> Option<WindowSize> {
-        [libc::STDOUT_FILENO, libc::STDERR_FILENO, libc::STDIN_FILENO]
-            .into_iter()
-            .find_map(window_size_of)
+        os::window_size()
     }
 }
 
-/// Asks the kernel, not the terminal: nothing is written.
-fn window_size_of(descriptor: libc::c_int) -> Option<WindowSize> {
-    let mut size = libc::winsize {
-        ws_row: 0,
-        ws_col: 0,
-        ws_xpixel: 0,
-        ws_ypixel: 0,
-    };
-    // SAFETY: TIOCGWINSZ fills in one `winsize`, which `size` is.
-    let result = unsafe { libc::ioctl(descriptor, libc::TIOCGWINSZ, &raw mut size) };
-    (result == 0).then_some(WindowSize {
-        columns: size.ws_col,
-        rows: size.ws_row,
-        pixel_width: size.ws_xpixel,
-        pixel_height: size.ws_ypixel,
-    })
-}
-
 fn start(program: &str, arguments: &[&str]) -> Result<Child, CommandError> {
-    Command::new(program)
+    let mut command = Command::new(program);
+    command
         .args(arguments)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|error| match error.kind() {
-            ErrorKind::NotFound => CommandError::NotFound,
-            _ => CommandError::Failed,
-        })
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    os::hide_window(&mut command);
+    command.spawn().map_err(|error| match error.kind() {
+        ErrorKind::NotFound => CommandError::NotFound,
+        _ => CommandError::Failed,
+    })
 }
 
 /// Reads all output and waits for the end, both before the deadline.
 fn finish(child: &mut Child, deadline: Instant) -> Result<String, CommandError> {
-    let mut pipe = child.stdout.take().ok_or(CommandError::Failed)?;
-    let mut output = Vec::new();
-    let mut part = vec![0; 64 * 1024];
-    loop {
-        wait_until_readable(pipe.as_raw_fd(), deadline)?;
-        match pipe.read(&mut part) {
-            Ok(0) => break,
-            Ok(length) => output.extend_from_slice(&part[..length]),
-            Err(error) if error.kind() == ErrorKind::Interrupted => {}
-            Err(_) => return Err(CommandError::Failed),
-        }
-        if output.len() > MAX_OUTPUT_BYTES {
-            return Err(CommandError::Failed);
-        }
-    }
+    let pipe = child.stdout.take().ok_or(CommandError::Failed)?;
+    let output = os::read_all(pipe, deadline)?;
     loop {
         match child.try_wait() {
             Ok(Some(status)) if status.success() => {
@@ -220,37 +188,6 @@ fn finish(child: &mut Child, deadline: Instant) -> Result<String, CommandError> 
             Ok(Some(_)) | Err(_) => return Err(CommandError::Failed),
         }
     }
-}
-
-fn wait_until_readable(descriptor: libc::c_int, deadline: Instant) -> Result<(), CommandError> {
-    loop {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            return Err(CommandError::TimedOut);
-        }
-        let mut poll = libc::pollfd {
-            fd: descriptor,
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        // Rounded up, so that a short rest doesn't become a busy loop.
-        let milliseconds = libc::c_int::try_from(remaining.as_millis() + 1).unwrap_or(1000);
-        // SAFETY: `poll` is one valid entry, and the count says so.
-        match unsafe { libc::poll(&raw mut poll, 1, milliseconds) } {
-            0 => {}
-            1.. => return Ok(()),
-            _ if std::io::Error::last_os_error().kind() == ErrorKind::Interrupted => {}
-            _ => return Err(CommandError::Failed),
-        }
-    }
-}
-
-fn text_until_nul(bytes: &[u8]) -> String {
-    let end = bytes
-        .iter()
-        .position(|byte| *byte == 0)
-        .unwrap_or(bytes.len());
-    String::from_utf8_lossy(&bytes[..end]).into_owned()
 }
 
 #[cfg(target_os = "linux")]
@@ -415,7 +352,7 @@ mod processes {
 mod processes {
     use std::net::{IpAddr, SocketAddr};
 
-    use super::{Process, TcpConnection, text_until_nul};
+    use super::{Process, TcpConnection, os::text_until_nul};
 
     /// `NAME=value` entries with NUL after each. Only for the user's own
     /// processes, and not for system programs such as `/bin/zsh`.
@@ -663,28 +600,28 @@ mod processes {
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 mod processes {
-    pub(super) fn read(_id: u32) -> Option<super::Process> {
+    pub(super) const fn read(_id: u32) -> Option<super::Process> {
         None
     }
 
-    pub(super) fn environment(_id: u32) -> Option<Vec<u8>> {
+    pub(super) const fn environment(_id: u32) -> Option<Vec<u8>> {
         None
     }
 
-    pub(super) fn arguments(_id: u32) -> Option<Vec<String>> {
+    pub(super) const fn arguments(_id: u32) -> Option<Vec<String>> {
         None
     }
 
-    pub(super) fn own(_user: u32) -> Vec<u32> {
+    pub(super) const fn own(_user: u32) -> Vec<u32> {
         Vec::new()
     }
 
-    pub(super) fn tcp_connections(_id: u32) -> Vec<super::TcpConnection> {
+    pub(super) const fn tcp_connections(_id: u32) -> Vec<super::TcpConnection> {
         Vec::new()
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use std::net::{TcpListener, TcpStream};
 
@@ -797,6 +734,58 @@ mod tests {
             &["exec sleep 20", "exec sleep 20 >&-"],
             Duration::from_millis(100),
         );
+        assert_eq!(results, [const { Err(CommandError::TimedOut) }; 2]);
+        assert!(start.elapsed() < Duration::from_secs(10));
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_not_built_says_nothing() {
+        let me = RealSystem.process_id();
+        assert_eq!(RealSystem.platform(), Platform::Windows);
+        assert_eq!(RealSystem.user_id(), None);
+        assert_eq!(RealSystem.process(me), None);
+        assert!(RealSystem.own_processes().is_empty());
+        assert!(RealSystem.tcp_connections(me).is_empty());
+    }
+
+    #[test]
+    fn this_machine_has_a_name() {
+        let name = RealSystem.host_name().expect("a name");
+        assert!(!name.contains('\0'), "{name:?}");
+    }
+
+    #[test]
+    fn each_command_gives_its_output() {
+        // The first one prints more than fits in a pipe.
+        let scripts = [
+            "for /L %i in (1,1,40000) do @echo 1234567",
+            "echo one& echo two",
+            "echo one& exit 1",
+        ];
+        let lists = scripts.map(|script| ["/D", "/C", script]);
+        let lists = lists.each_ref().map(<[&str; 3]>::as_slice);
+        let results = RealSystem.run("cmd", &lists, Duration::from_secs(20));
+        assert_eq!(results[0].as_ref().map(String::len), Ok(360_000));
+        assert_eq!(
+            results[1..],
+            [Ok("one\r\ntwo\r\n".into()), Err(CommandError::Failed)]
+        );
+        assert_eq!(
+            RealSystem.run("detty-no-such-program", &[&[]], Duration::from_secs(1)),
+            [Err(CommandError::NotFound)]
+        );
+    }
+
+    #[test]
+    fn commands_that_hang_are_stopped_together() {
+        let start = Instant::now();
+        let wait: &[&str] = &["-n", "20", "127.0.0.1"];
+        let results = RealSystem.run("ping", &[wait, wait], Duration::from_millis(200));
         assert_eq!(results, [const { Err(CommandError::TimedOut) }; 2]);
         assert!(start.elapsed() < Duration::from_secs(10));
     }
