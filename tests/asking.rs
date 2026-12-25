@@ -2,8 +2,8 @@
 //! invented; the addresses come from the ranges reserved for documentation.
 
 use detty::{
-    Answer, Certainty, Detector, Layer, Locality, MultiplexerKind, Overall, Probe, Report, Screen,
-    Support, TerminalKind, WindowSize,
+    Answer, Certainty, Detector, Layer, Locality, MultiplexerKind, Nearest, Overall, Probe, Report,
+    Screen, Support, TerminalKind, WindowSize,
     json::{self, Privacy},
     system::{CommandError, FakeSystem, TcpConnection},
 };
@@ -22,6 +22,7 @@ fn program_in_tmux() -> FakeSystem {
         .processes(FakeSystem::PROCESS_ID, &["program", "zsh"])
         .processes(SERVER, &["tmux: server"])
         .process(process(FakeSystem::PROCESS_ID - 1, SERVER, "zsh"))
+        .variable("TERM", "tmux-256color")
         .variable("TMUX", &format!("{SOCKET},{SERVER},0"))
         .variable("TMUX_PANE", "%1")
 }
@@ -321,6 +322,7 @@ fn in_rex(clients: &[&str]) -> FakeSystem {
 fn in_rex_on(system: FakeSystem, clients: &[&str]) -> FakeSystem {
     let system = system
         .parents(&["fish", "rex"])
+        .variable("TERM", "xterm-256color")
         .variable("REX_SERVER", "unix:///run/rex.sock")
         .variable("REX_BLOCK", "b1");
     let clients = format!(r#"{{"clients": [{}]}}"#, clients.join(","));
@@ -718,4 +720,94 @@ fn a_size_that_tmux_made_up_is_unknown_across_ssh_too() {
         ]
     ));
     assert_eq!(report.locality.value(), Some(&Overall::Remote));
+}
+
+/// tmux with an answer to everything, also about the size of a cell.
+const TMUX_ANSWERS: &[u8] = b"\x1bP>|tmux 9.9\x1b\\\x1b[6;20;10t\x1b[?2026;1$y\x1b[?62;4c";
+
+fn answered(mut report: Report, answers: &[u8]) -> Report {
+    let mut probe = Probe::new(&report);
+    probe.feed(answers);
+    probe.finish(&mut report);
+    report
+}
+
+#[test]
+fn a_newer_report_keeps_what_tmux_said_about_itself() {
+    let (one, other) = (client(501, "foot(1.25.0)"), client(502, "ghostty 1.3.0"));
+    let first = answered(detect(in_tmux(&one)), TMUX_ANSWERS);
+    assert!(first.capabilities.cell.value().is_some());
+    assert!(first.capabilities.sixel.value().is_some());
+
+    let look = |clients: &str, before| {
+        let detector = Detector::with_system(in_tmux(clients));
+        detector.detect_again(before).expect("news")
+    };
+    let second = look(&format!("{one}{other}"), &first);
+    let can = &second.capabilities;
+    assert_eq!(screens(&second).len(), 2);
+    assert_eq!(
+        can.synchronized_output,
+        first.capabilities.synchronized_output
+    );
+    assert_eq!(can.sixel, first.capabilities.sixel);
+    assert_eq!(second.inside[0].kind, first.inside[0].kind);
+    // This is the size in whichever terminal was attached then.
+    assert_eq!(can.cell.value(), None);
+
+    // The third report gets them from the second one.
+    let third = look(&other, &second);
+    assert_eq!(third.capabilities.sixel, first.capabilities.sixel);
+}
+
+#[test]
+fn the_answers_to_a_quick_report_reach_the_full_one() {
+    let quick = Detector::with_system(in_tmux(&client(501, ""))).detect_quickly();
+    let quick = answered(quick, TMUX_ANSWERS);
+    let full = Detector::with_system(in_tmux(&client(501, "")))
+        .detect_again(&quick)
+        .expect("now it is known who is attached");
+    assert_eq!(screens(&full).len(), 1);
+    let synchronized = full.capabilities.synchronized_output.value();
+    assert_eq!(synchronized, Some(&Support::Yes));
+}
+
+#[test]
+fn a_round_that_broke_off_does_not_replace_a_full_one() {
+    let first = answered(detect(in_tmux(&client(501, ""))), TMUX_ANSWERS);
+    let first = answered(first, b"");
+    assert!(first.capabilities.sixel.value().is_some());
+    let detector = Detector::with_system(in_tmux(""));
+    let second = detector.detect_again(&first).expect("nobody is left");
+    assert_eq!(second.capabilities.sixel, first.capabilities.sixel);
+}
+
+/// It can hand on what the attached terminal says, and another one may look now.
+#[test]
+fn the_answers_through_rex_are_not_kept() {
+    let first = detect(in_rex(&[APP_ON_THIS_MAC]));
+    let first = answered(first, b"\x1b[?2026;1$y\x1b[?62;4c");
+    assert!(first.capabilities.sixel.value().is_some());
+    let second = Detector::with_system(in_rex(&[APP_ON_A_TABLET]))
+        .detect_again(&first)
+        .expect("somebody else came");
+    assert!(matches!(
+        second.capabilities.sixel.answer(),
+        Answer::NotAsked { .. }
+    ));
+}
+
+#[test]
+fn the_nearest_layer_is_the_multiplexer_or_else_the_terminal() {
+    let report = detect(in_tmux(&client(501, "foot(1.25.0)")));
+    let Some(Nearest::Multiplexer(nearest)) = report.nearest() else {
+        panic!("{:?}", report.nearest());
+    };
+    assert_eq!(nearest.kind.value(), Some(&MultiplexerKind::Tmux));
+
+    let report = detect(FakeSystem::linux().parents(&["foot"]));
+    let Some(Nearest::Terminal(nearest)) = report.nearest() else {
+        panic!("{:?}", report.nearest());
+    };
+    assert_eq!(nearest.kind.value(), Some(&TerminalKind::Foot));
 }

@@ -49,7 +49,7 @@ pub use private::Private;
 pub use probe::{Asked, Probe, Question, Reaction};
 pub use report::{
     Capabilities, CellSize, Colors, Connection, Container, Host, Layer, Locality, Machine,
-    Multiplexer, MultiplexerKind, Overall, Passthrough, Report, Screen, Support, Terminal,
+    Multiplexer, MultiplexerKind, Nearest, Overall, Passthrough, Report, Screen, Support, Terminal,
     TerminalKind, Transport,
 };
 pub use system::WindowSize;

@@ -77,7 +77,7 @@ fn hyperlinks(name: Name) -> Option<Support> {
 
 /// Adds what is known about the nearest terminal and can't be asked.
 pub(crate) fn add_to(report: &mut Report) {
-    let name = report.nearest().map(|(name, _)| name);
+    let name = report.nearest_name().map(|(name, _)| name);
     let can = &mut report.capabilities;
     if can.cell.value().is_some_and(|size| is_made_up(*size, name)) {
         can.cell = made_up();
