@@ -569,23 +569,18 @@ Each step is one pull request, and usable by itself.
    in CI.
 
 **What red found when it tried detty.** With detty it lost none of 59 keys that were typed
-while it asked; before, it lost 7 to 12. What it still lacks:
+while it asked; before, it lost 7 to 12. Of what it lacked, 0.2.0 has the answers in a newer
+report (`detect_again`), the nearest layer (`Report::nearest`), the ends of reads
+(`Asked::read_ends`) and Windows. Still open, and possible without breaking anybody:
 
-- 0.1.1: a word in the documentation about slow connections. A reply after the limit
-  looks like typed text, and 100 ms is short for ssh. Also that `typed` is bytes, which
-  crossterm can't take back.
-- 0.1.1: the nearest terminal or multiplexer as a public method.
-- 0.1.1: iTerm2 images in VS Code. They are off by default there
+- iTerm2 images in VS Code. They are off by default there
   (`terminal.integrated.enableImages`), so the name isn't enough. The same addon draws
   Kitty, Sixel and iTerm2 images, so a "yes" to one of the first two tells about the
   third. To be tried live before.
-- 0.1.1: the name of the old Windows console, a hint from its DA1 (`?61;1;6;…`, where only
+- The name of the old Windows console, a hint from its DA1 (`?61;1;6;…`, where only
   the console window has the 1).
-- 0.2.0: carry the terminal's answers over to a newer report while the nearest layer is
-  the same. Now a program that asks tmux later has to keep two reports.
-- 0.2.0: go on filtering late replies after the limit.
-- 0.2.0: compile on Windows, first with "not asked" for everything that isn't built yet.
-  That is enough for a program to drop its own detection.
+- Filtering late replies after the limit. red reads its keys through crossterm, which
+  doesn't hand out bytes, so a filter wouldn't help it.
 
 CI tests Linux, macOS, Alpine (musl), and Debian 11 with the oldest supported Rust
 version, 1.88.
@@ -608,8 +603,8 @@ docker run --rm --init --cpus 4 --shm-size 256m -v "$TARGET/debug/detty":/detty:
 `$TARGET` is any folder for the Linux build.
 
 **Every night** `.github/workflows/terminals.yml` does this, and the same with real
-terminals on macOS and with WSL on Windows. It can be started by hand, too. It isn't part
-of pull requests, because windows of real programs sometimes fail for their own reasons.
+terminals on macOS and Windows, with and without WSL, and over Windows' own ssh server. It
+can be started by hand, too. It isn't part of pull requests, because windows of real programs sometimes fail for their own reasons.
 `scripts/check_reports.py` has the right answers. A terminal that didn't start is "not
 tested", and that fails, too. The reports of each run are its artifacts.
 

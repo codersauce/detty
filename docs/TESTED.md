@@ -50,13 +50,14 @@ Each one directly and in tmux on the same machine.
 | kitty | Linux | 0.32.2 | 2026-12-24/25 | by a person |
 | xterm | Linux | 390 | 2026-12-24/25 | by a person |
 | Apple Terminal | macOS | 2.15 | 2026-12-24 | nightly |
+| Ghostty | macOS | 1.4.0 | 2026-12-25 | nightly |
 | Ghostty | macOS | 1.3.2 | 2026-12-24 | by hand |
 | iTerm2 | macOS | 3.7.10 | 2026-12-24 | nightly |
 | WezTerm | macOS | 20240203 | 2026-12-24 | nightly |
 | Windows Terminal | WSL2 | 1.23 | 2026-12-24 | nightly only |
 | Old console window, without tmux | WSL2 | Windows Server 2025 | 2026-12-24 | nightly only; detty can't name it |
 | kitty | macOS | | **not tested** | GitHub's Macs have no OpenGL 3.3 |
-| Contour, Hyper, JetBrains, Linux console, mintty, mlterm, Rio, st, VS Code, Warp, Zed | | | **not tested** | |
+| Contour, Hyper, JetBrains, Linux console, mlterm, Rio, st, VS Code, Warp, Zed | | | **not tested** | |
 
 ## Systems
 
@@ -69,7 +70,9 @@ Each one directly and in tmux on the same machine.
 | WSL2 with Alpine 3.24 | 2026-12-24 | nightly only, on GitHub's machines |
 | WSL1 | **not tested** | |
 | Kubernetes, Podman | **not tested** | |
-| Windows without WSL | doesn't compile yet | planned for 0.2.0 |
+| Windows Server 2022 and 2025, x86-64, without WSL | 2026-12-25 | nightly; 2025 also every pull request |
+| Windows 11, arm64, without WSL | 2026-12-25 | nightly |
+| Windows 11, a desktop that somebody uses | **not tested** | [a round](WINDOWS_ROUND.md) is ready for it |
 
 ## Multiplexers
 

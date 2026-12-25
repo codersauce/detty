@@ -64,6 +64,9 @@ impl Detector {
     /// Without a terminal, in the background, or with a terminal that would show
     /// the questions as text, nothing is written and nothing is asked.
     /// If reading or writing fails, [`Asked::failure`] says so.
+    ///
+    /// Over ssh, a reply needs as long as the connection does, so 100 ms can be too short.
+    /// Half a second costs nothing with a terminal that answers.
     pub fn ask_terminal(&self, report: &mut Report, limit: Duration) -> Asked {
         let mut probe = Probe::new(report);
         if probe.questions().is_empty() {
