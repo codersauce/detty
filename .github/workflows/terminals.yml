@@ -1,0 +1,167 @@
+name: Real terminals
+
+# Not for pull requests: windows of real programs sometimes fail for their own reasons.
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Without glibc, so it runs in the container and in WSL.
+      - run: rustup target add x86_64-unknown-linux-musl
+      - run: cargo build --locked --release --target x86_64-unknown-linux-musl
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: detty-linux
+          path: target/x86_64-unknown-linux-musl/release/detty
+          if-no-files-found: error
+          retention-days: 3
+      - name: Install the terminals in a container
+        timeout-minutes: 6
+        run: docker build -q -t detty-terminals scripts/live_terminals
+      - name: detty in eight terminals
+        timeout-minutes: 3
+        run: |
+          mkdir out
+          docker run --rm --init --shm-size 256m \
+            -v "$PWD/target/x86_64-unknown-linux-musl/release/detty":/detty:ro \
+            -v "$PWD/scripts":/scripts:ro -v "$PWD/out":/out \
+            detty-terminals bash /scripts/live_terminals.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: reports-linux
+          path: out
+          retention-days: 14
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo build --locked --release
+      - name: Install the terminals
+        timeout-minutes: 8
+        run: |
+          brew install --quiet tmux
+          brew install --quiet --cask iterm2 ghostty wezterm
+      - name: detty in four terminals
+        timeout-minutes: 6
+        run: |
+          scripts/live_macs.sh target/release/detty out
+          python3 scripts/check_reports.py macos out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: reports-macos
+          path: out
+          retention-days: 14
+
+  wsl:
+    needs: linux
+    # Also if a terminal on Linux failed: only the program is needed.
+    if: ${{ !cancelled() }}
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    # Not WSL_UTF8 for the whole job: setup-wsl reads what wsl.exe prints as UTF-16.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 2
+        with:
+          name: detty-linux
+          path: bin
+      - name: Set up WSL2
+        uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4 # v7.2.0
+        timeout-minutes: 7
+        id: wsl
+        with:
+          distribution: Alpine-3.24
+          wsl-version: 2
+          additional-packages: tmux
+      - name: Install detty in WSL
+        timeout-minutes: 2
+        env:
+          WSL_UTF8: "1"
+        run: |
+          wsl.exe --list --verbose
+          wsl.exe install -m 755 bin/detty /usr/local/bin/detty
+          wsl.exe detty --version
+      - name: detty alone in WSL
+        timeout-minutes: 2
+        run: scripts/live_wsl/run.ps1 -Folder out -Cases alone
+      - name: detty in terminals
+        if: ${{ !cancelled() && steps.wsl.outcome == 'success' }}
+        timeout-minutes: 4
+        run: scripts/live_wsl/run.ps1 -Folder out -Cases windows-terminal, windows-terminal-tmux, console
+      - name: Check the reports
+        if: ${{ !cancelled() && steps.wsl.outcome == 'success' }}
+        timeout-minutes: 1
+        run: python scripts/check_reports.py wsl out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        timeout-minutes: 2
+        with:
+          name: reports-wsl
+          path: out
+          if-no-files-found: warn
+          retention-days: 14
+
+  windows:
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [windows-2022, windows-2025, windows-11-arm]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo build --locked --release
+      # For people without Rust: docs/WINDOWS_ROUND.md.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.system == 'windows-2025'
+        with:
+          name: detty-windows
+          path: target/release/detty.exe
+          if-no-files-found: error
+          retention-days: 14
+      - name: detty in terminals and over ssh
+        timeout-minutes: 8
+        run: scripts/live_windows/run.ps1 -Program target/release/detty.exe -Folder out
+      - name: Check the reports
+        if: ${{ !cancelled() }}
+        timeout-minutes: 1
+        run: python scripts/check_reports.py ${{ matrix.system }} out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: reports-${{ matrix.system }}
+          path: out
+          retention-days: 14

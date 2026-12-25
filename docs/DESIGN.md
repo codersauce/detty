@@ -568,6 +568,20 @@ Each step is one pull request, and usable by itself.
 7. **Live tests on Linux** (built): tmux on private sockets, and ssh in a container,
    in CI.
 
+**What red found when it tried detty.** With detty it lost none of 59 keys that were typed
+while it asked; before, it lost 7 to 12. Of what it lacked, 0.2.0 has the answers in a newer
+report (`detect_again`), the nearest layer (`Report::nearest`), the ends of reads
+(`Asked::read_ends`) and Windows. Still open, and possible without breaking anybody:
+
+- iTerm2 images in VS Code. They are off by default there
+  (`terminal.integrated.enableImages`), so the name isn't enough. The same addon draws
+  Kitty, Sixel and iTerm2 images, so a "yes" to one of the first two tells about the
+  third. To be tried live before.
+- The name of the old Windows console, a hint from its DA1 (`?61;1;6;…`, where only
+  the console window has the 1).
+- Filtering late replies after the limit. red reads its keys through crossterm, which
+  doesn't hand out bytes, so a filter wouldn't help it.
+
 CI tests Linux, macOS, Alpine (musl), and Debian 11 with the oldest supported Rust
 version, 1.88.
 
@@ -583,11 +597,16 @@ docker run --rm --init -v "$TARGET/debug/detty":/detty:ro \
     -v "$PWD/scripts/live_ssh.sh":/live.sh:ro detty-ssh-test bash /live.sh
 docker build -t detty-terminals scripts/live_terminals   # eight real terminals, too
 docker run --rm --init --cpus 4 --shm-size 256m -v "$TARGET/debug/detty":/detty:ro \
-    -v "$PWD/scripts/live_terminals.sh":/live.sh:ro detty-terminals bash /live.sh
+    -v "$PWD/scripts":/scripts:ro detty-terminals bash /scripts/live_terminals.sh
 ```
 
-`$TARGET` is any folder for the Linux build. The terminals aren't part of CI, because
-their image is large.
+`$TARGET` is any folder for the Linux build.
+
+**Every night** `.github/workflows/terminals.yml` does this, and the same with real
+terminals on macOS and Windows, with and without WSL, and over Windows' own ssh server. It
+can be started by hand, too. It isn't part of pull requests, because windows of real programs sometimes fail for their own reasons.
+`scripts/check_reports.py` has the right answers. A terminal that didn't start is "not
+tested", and that fails, too. The reports of each run are its artifacts.
 
 **Recorded cases.** `tests/recorded` has reports from real machines, which every pull
 request plays back without the machine. For a new one, copy a file there and fill in
