@@ -4,12 +4,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/). Before 1.0, a new minor
 version can change the interface.
 
-## Unreleased
+## [0.1.1] - 2026-12-25
 
 ### Fixed
 
 - `ssh localhost` inside Rex 1.0.2 or older was "unknown" when macOS hides Rex's variables,
   because these versions list their blocks in another way.
+
+### Known problem
+
+- Over ssh from Windows, the console there (ConPTY) can answer in place of the terminal, and
+  before it. detty then takes "no Sixel" from the console, and the terminal's own replies,
+  which come later, look like typed text. This happens when Windows' own `ssh.exe` runs in a
+  terminal that uses the ConPTY of Windows, such as Git Bash with ConPTY turned on. Windows
+  Terminal 1.22 and newer answer themselves. 0.2.0 will fix it.
 
 ## [0.1.0] - 2026-12-24
 
@@ -37,4 +45,5 @@ The first version, for macOS and Linux.
 
 - Windows. detty doesn't compile there yet.
 
+[0.1.1]: https://github.com/codersauce/detty/releases/tag/v0.1.1
 [0.1.0]: https://github.com/codersauce/detty/releases/tag/v0.1.0
