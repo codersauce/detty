@@ -90,6 +90,9 @@ for herdr-core.
 | The same with a kernel of our own, `6.18.33.2-custom`, and the code of `d3f0dec` | WSL, likely, by `WSL_DISTRO_NAME`; local; files not shared |
 | The same without `WSL_DISTRO_NAME` and `WSL_INTEROP` | a virtual machine; locality unknown; files not shared |
 
+The last row is a limit that is still there: with such a kernel, only the variables tell that
+it is WSL, so a program that doesn't get them, as with `sudo`, doesn't know it.
+
 **Two things were wrong, and are right since `b34504d`:**
 
 - **herdr-core 0.1.23** (`hc`) wasn't recognised. detty said Ghostty 1.3.2-dev, certain, because
@@ -112,9 +115,6 @@ the other end of ssh.
 | GNOME Terminal → ssh | VTE terminal; remote, certain |
 | VS Code 1.151.1 → Remote-SSH 0.128.0 | VS Code; remote, certain |
 | The same after closing the window and opening it again, when the server has left its ssh login | VS Code; remote, likely, by `SSH_CONNECTION` alone |
-
-The last row is a limit that is still there: with such a kernel, only the variables tell that
-it is WSL, so a program that doesn't get them, as with `sudo`, doesn't know it.
 
 **Not covered:** nobody clicked on a link.
 
