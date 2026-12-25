@@ -242,3 +242,69 @@ fn links_are_known_as_soon_as_the_terminal_has_a_name() {
     let (report, _) = ask(&[DONE]);
     assert_eq!(report.capabilities.hyperlinks.value(), None);
 }
+
+/// The bytes are from Windows Server 2025 and 2022, with mintty as the terminal.
+#[test]
+fn the_windows_console_in_between_does_not_answer_for_the_terminal() {
+    let console: &[u8] = b"\x1b[?2026;0$y\x1b[?61;6;7;21;22;23;24;28;32;42c";
+    let mintty: &[u8] = b"\x1bP>|mintty 3.8.3\x1b\\\x1b[6;14;7t";
+    let last: &[u8] = b"\x1b[4;378;700t";
+    let mut probe = Probe::new(&report());
+    assert_eq!(probe.feed(console), b"");
+    assert!(!probe.is_complete(), "the terminal hasn't answered yet");
+    assert_eq!(probe.feed(mintty), b"");
+    assert!(!probe.is_complete());
+    assert_eq!(probe.feed(last), b"");
+    assert!(probe.is_complete());
+
+    let (report, asked) = ask(&[console, b"typed", mintty, last]);
+    assert_eq!(asked.typed, b"typed");
+    assert_eq!(asked.outstanding, []);
+    let can = &report.capabilities;
+    assert_eq!(can.sixel.value(), Some(&Support::No));
+    assert_eq!(can.sixel.certainty(), Some(Likely));
+    assert_eq!(can.kitty_graphics.value(), Some(&Support::No));
+    assert_eq!(can.synchronized_output.value(), None);
+    assert_eq!(can.clipboard.value(), None);
+    assert_eq!(can.cell.value().map(|cell| cell.width), Some(7));
+    for (question, reaction) in [
+        (Question::Name, Reaction::Confirmed),
+        (Question::KittyKeyboard, Reaction::Silent),
+        (Question::KittyGraphics, Reaction::Intercepted),
+        (Question::SynchronizedOutput, Reaction::Intercepted),
+        (Question::Attributes, Reaction::Intercepted),
+    ] {
+        assert_eq!(asked.reaction(question), reaction, "{question:?}");
+    }
+
+    // An older one lets the terminal answer about synchronized output.
+    let (report, _) = ask(&[b"\x1b[?1;0c", b"\x1b[?2026;2$y", last]);
+    let synchronized = report.capabilities.synchronized_output;
+    assert_eq!(synchronized.value(), Some(&Support::Yes));
+}
+
+#[test]
+fn what_can_still_come_from_behind_the_console_is_outstanding() {
+    let (_, asked) = ask(&[b"\x1b[?61;6;7;21;22;23;24;28;32;42c"]);
+    let late = [
+        Question::Name,
+        Question::KittyKeyboard,
+        Question::CellSize,
+        Question::WindowSize,
+    ];
+    assert_eq!(asked.outstanding, late);
+}
+
+#[test]
+fn a_console_window_and_windows_terminal_answer_for_themselves() {
+    for list in ["61;1;6;7;21", "61;4;6;7;14;21;52"] {
+        let mut probe = Probe::new(&report());
+        probe.feed(format!("\x1b[?{list}c").as_bytes());
+        assert!(probe.is_complete(), "{list}");
+    }
+    // Windows 10 says the same as a window and in between, so the font has to tell.
+    let mut probe = Probe::new(&report());
+    probe.console_is_terminal();
+    probe.feed(b"\x1b[?1;0c");
+    assert!(probe.is_complete());
+}

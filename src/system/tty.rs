@@ -274,7 +274,7 @@ mod tests {
     fn a_silent_terminal_costs_the_limit_and_no_typed_byte() {
         let (asked, time) = ask(b"", b"ab\x1b[", Duration::from_millis(200));
         assert_eq!(asked.typed, b"ab\x1b[");
-        assert_eq!(asked.outstanding.len(), 8);
+        assert_eq!(asked.outstanding.len(), 9);
         assert!(time >= Duration::from_millis(200));
     }
 

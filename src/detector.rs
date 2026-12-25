@@ -14,7 +14,7 @@ use crate::{
     quirks,
     report::{Capabilities, CellSize, Found, Overall, Report},
     screens::{self, Explorer, Surroundings},
-    system::{RealSystem, System, Tty, WindowSize},
+    system::{Platform, RealSystem, System, Tty, WindowSize},
     viewpoint::Viewpoint,
 };
 
@@ -172,10 +172,11 @@ impl<S: System> Detector<S> {
             found,
             locality,
             capabilities,
-            dumb: self
-                .system
-                .variable("TERM")
-                .is_none_or(|term| term.is_empty() || term == "dumb"),
+            // Windows has no TERM. There, the console says whether it takes sequences.
+            dumb: match self.system.variable("TERM") {
+                Some(term) => term.is_empty() || term == "dumb",
+                None => self.system.platform() != Platform::Windows,
+            },
         };
         quirks::add_to(&mut report);
         report

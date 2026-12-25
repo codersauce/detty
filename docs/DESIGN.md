@@ -456,7 +456,7 @@ entries for terminals and multiplexers (chafa), walking parent processes
 | Crate | Licence | Why |
 |---|---|---|
 | `libc`, not on Windows | MIT or Apache-2.0 | Process table on macOS, window size, terminal modes |
-| `windows-sys`, only on Windows | MIT or Apache-2.0 | Window size, host name, and later the modes of the console |
+| `windows-sys`, only on Windows | MIT or Apache-2.0 | Window size, host name, and the modes and keys of the console |
 | `serde_json` | MIT or Apache-2.0 | `--json`, and reading Rex's answers |
 
 All are common, and small with the few features that detty takes from `windows-sys`. `unsafe` code stays in one module, `system`. The JSON
@@ -477,8 +477,8 @@ the format by accident. It carries a `schema` number and the version of detty.
 
 ## Windows
 
-Planned for 0.2.0 in two steps: first it compiles and is honest about what it doesn't
-know, then it asks the terminal through the console. What each method of `System` does:
+For 0.2.0, in two steps: first it compiles and is honest about what it doesn't know, then
+it asks the terminal through the console. What each method of `System` does:
 
 | Method | On Windows in 0.2.0 |
 |---|---|
@@ -500,20 +500,43 @@ program that is started from it in another window has the variable, too.
 on Windows. When detty lists the processes of the user there, the comparison of SIDs
 belongs inside `own_processes`, and no new public type is needed.
 
-**Before the second step, these are to be tried on real Windows**, because the answers
-decide how it is built. None of this has been tried yet:
+**The console sits between the program and the terminal** (ConPTY), also over Windows' own
+ssh server. A test program that is itself the terminal, once silent and once with marked
+answers, showed on 2026-12-25 who answers. It ran on GitHub's machines with Windows Server
+2022 and 2025 and Windows 11:
 
-- ConPTY sits between the program and the terminal. For each question: does the terminal
-  answer it, or ConPTY, or nobody? An answer of ConPTY must not count as the terminal's.
-  A test program that is itself the terminal behind ConPTY, and never answers, shows it.
-- The same in Windows Terminal, in the old console window, and over Windows' own OpenSSH
-  server, which has a ConPTY of its own.
-- Git Bash (mintty): the streams can be pipes there. `TERM` is set, and a program can
-  have a hidden console with another size than the window.
-- `TERM` is usually missing on Windows, which means "dumb" elsewhere. Whether the console
-  takes `ENABLE_VIRTUAL_TERMINAL_PROCESSING` has to decide instead.
-- Keys that are typed meanwhile: `ReadConsoleInputW` gives key events, and with
-  `ENABLE_VIRTUAL_TERMINAL_INPUT` the replies come as such events, too.
+| Question | Windows' own ConPTY |
+|---|---|
+| Name, Kitty keyboard, size of a cell, size of the window in pixels | the terminal answers |
+| Features (DA1) | **ConPTY answers itself, before the terminal's replies arrive** |
+| Synchronized output | ConPTY says "not recognized"; on Server 2022 the terminal answers |
+| Kitty images, placeholders, 24-bit color (XTGETTCAP) | dropped, nobody answers |
+
+So DA1 can't be the end there, and its list isn't the terminal's. It shows who spoke:
+
+| DA1 list | Who |
+|---|---|
+| starts with `61;6;7` | ConPTY, also that of Windows Terminal 1.21 |
+| `1;0` | Windows 10 and Server 2022, as ConPTY and as a window |
+| `61;1;6;…` | the old console as a window: it is the terminal |
+| `61;4;6;7;14;…` | Windows Terminal 1.22 and 1.23, for itself and in order |
+
+- After a list of ConPTY, the round ends with the size of the window in pixels, which is
+  asked last before DA1. A terminal that doesn't know it costs the whole limit.
+- ConPTY drops Kitty and Sixel images, so they are "no" behind it. It passes on images of
+  iTerm2, links, the clipboard and 24-bit color.
+- The replies can cross an ssh connection, so this counts on every system.
+- A console that is a window has a font with a width, and ConPTY has one without. This
+  tells the two meanings of `1;0` apart, but only on Windows itself.
+- **Git Bash without ConPTY** (`MSYS=disable_pcon`) gives pipes to a program, and a hidden
+  console that answers all by itself. So the console is only asked if the input or the
+  output leads to it.
+- Replies and keys come as key events (`ReadConsoleInputW`). Reading text would block when
+  only the mouse has moved. What isn't a key, such as a new window size, is put back.
+- `TERM` is missing on Windows, which doesn't mean "dumb" there. Whether the console takes
+  `ENABLE_VIRTUAL_TERMINAL_PROCESSING` decides.
+
+The program is in the branch `windows-answers`.
 
 **Not in 0.2.0:** parent processes, TCP connections, and Windows Terminal as the default
 terminal, where the shell isn't its child. A parent's ID can belong to a newer process, so

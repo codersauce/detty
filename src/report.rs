@@ -26,7 +26,8 @@ pub struct Report {
     pub locality: Fact<Overall>,
     /// What this program can use here.
     pub capabilities: Capabilities,
-    /// Whether `TERM` is missing or `dumb`, so that nothing may be asked.
+    /// Whether `TERM` is missing or `dumb`, so that nothing may be asked. On Windows it is
+    /// normal that it is missing.
     pub(crate) dumb: bool,
     /// Who was looking, before the terminal added its own answers.
     pub(crate) found: Found,
