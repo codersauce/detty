@@ -43,6 +43,7 @@ pub(crate) fn one_screen<S: System>(
     // A terminal among the parents is the nearest thing, whatever is behind it.
     let own_terminal = matches!(nearest, Some(found) if matches!(found.role, Role::Terminal(_)));
     if !own_terminal {
+        let login = login.filter(|_| !locality::is_left_over(viewpoint, ancestry));
         let connection = connection(viewpoint, nearest, login);
         let beyond = multiplexer_beyond(viewpoint, connection.is_some());
         path.extend(connection.map(Layer::Connection));

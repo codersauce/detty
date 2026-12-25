@@ -323,6 +323,13 @@ pub(crate) fn has_forwarded_display(viewpoint: &Viewpoint<'_, impl System>) -> b
     })
 }
 
+/// Whether this program can open windows on this machine. Every program that a terminal
+/// window starts can, but a login over ssh usually can't.
+pub(crate) fn has_display_here(viewpoint: &Viewpoint<'_, impl System>) -> bool {
+    viewpoint.variable("WAYLAND_DISPLAY").is_some()
+        || viewpoint.variable("DISPLAY").is_some() && !has_forwarded_display(viewpoint)
+}
+
 /// Claims about colors. Terminals can only be asked about this in part.
 pub(crate) fn claim_colors(viewpoint: &Viewpoint<'_, impl System>, claims: &mut Claims<Colors>) {
     let term = viewpoint.variable("TERM").unwrap_or_default();

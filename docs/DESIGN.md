@@ -167,6 +167,12 @@ tmux inherits `TMUX`, and panes keep `SSH_CONNECTION` from a login that ended
 days ago. When the tree disagrees with a variable, the tree wins, and the
 variable is listed as evidence against.
 
+If the walk reaches process 1 and finds nothing, `SSH_CONNECTION` still means remote
+(likely): the server of VS Code, for one, leaves the login that started it. With a display
+on this machine (`DISPLAY`, `WAYLAND_DISPLAY`) it is rather a window of a terminal that detty
+doesn't know, opened from an ssh login. Then the variable doesn't count, and the answer is
+unknown.
+
 An ssh login whose two ends have the same address comes from this machine, or
 through a tunnel that ends here. `SSH_CONNECTION` has the port of the other end, so
 detty looks for the process with that socket, and goes on from its parents if it is
