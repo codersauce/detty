@@ -14,6 +14,8 @@ version can change the interface.
 - `Question::WindowSize`, and `Reaction::Intercepted` for questions that something between
   the program and the terminal kept or answered itself.
 - 24-bit color is known for Windows Terminal, also from WSL.
+- `Asked::read_ends`: where a read ended in what was typed, which tells Esc and then a key
+  from Alt with that key.
 - `Report::nearest`: the multiplexer or terminal that gets what the program writes.
 - `Platform::Windows` and `FakeSystem::windows`.
 
@@ -29,6 +31,21 @@ version can change the interface.
 - The console of Windows (ConPTY) can answer in place of the terminal, also over ssh. Its
   "no Sixel" counted as the terminal's, and the terminal's own replies, which come later,
   looked like typed text.
+
+## [0.1.1] - 2026-12-25
+
+### Fixed
+
+- `ssh localhost` inside Rex 1.0.2 or older was "unknown" when macOS hides Rex's variables,
+  because these versions list their blocks in another way.
+
+### Known problem
+
+- Over ssh from Windows, the console there (ConPTY) can answer in place of the terminal, and
+  before it. detty then takes "no Sixel" from the console, and the terminal's own replies,
+  which come later, look like typed text. This happens when Windows' own `ssh.exe` runs in a
+  terminal that uses the ConPTY of Windows, such as Git Bash with ConPTY turned on. Windows
+  Terminal 1.22 and newer answer themselves. 0.2.0 will fix it.
 
 ## [0.1.0] - 2026-12-24
 
@@ -56,4 +73,5 @@ The first version, for macOS and Linux.
 
 - Windows. detty doesn't compile there yet.
 
+[0.1.1]: https://github.com/codersauce/detty/releases/tag/v0.1.1
 [0.1.0]: https://github.com/codersauce/detty/releases/tag/v0.1.0

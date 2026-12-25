@@ -110,6 +110,10 @@ pub struct Asked {
     /// Everything that was read and isn't a reply: what the user typed, unchanged
     /// and in order, even if it ends in the middle of a sequence.
     pub typed: Vec<u8>,
+    /// Where a read ended in what was typed, as offsets. Esc and then `:` are two reads if
+    /// somebody pressed them one after the other, and one read if it was Alt with `:`.
+    /// With [`Probe`], the offsets also count the bytes that [`feed`](Probe::feed) gave back.
+    pub read_ends: Vec<usize>,
     /// Questions whose reply can still arrive, and would then look like typed text.
     /// Empty if the terminal answered to the end.
     pub outstanding: Vec<Question>,
@@ -209,6 +213,7 @@ impl Probe {
     pub fn finish(mut self, report: &mut Report) -> Asked {
         let mut asked = self.round.add_to(report);
         asked.typed = self.scanner.finish();
+        asked.read_ends = self.scanner.read_ends();
         report.keep(self.round);
         asked
     }
@@ -291,6 +296,7 @@ impl Round {
             .collect();
         let asked = Asked {
             typed: Vec::new(),
+            read_ends: Vec::new(),
             outstanding: reactions
                 .iter()
                 .filter(|(_, reaction)| *reaction == Reaction::Outstanding)
