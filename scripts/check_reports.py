@@ -36,6 +36,16 @@ EXPECTED = {
         "windows-terminal": ("Windows Terminal", "local", False, False, True, True),
         "console": (None, None, False, False, False, False),
     },
+    # On Windows itself, detty doesn't look yet where the screen is. ConPTY keeps images
+    # away from Git Bash, and its "no" about synchronized output isn't that of mintty.
+    "windows-2025": {
+        "windows-terminal": ("Windows Terminal", None, False, False, True, True),
+        "console": (None, None, False, False, False, False),
+        "git-bash": ("mintty", None, False, False, False, None),
+        "git-bash-pipes": ("mintty", None, None, None, None, None),
+        "ssh-from-console": (None, None, False, False, False, None),
+        "ssh-from-git-bash": ("mintty", None, False, False, False, None),
+    },
 }
 # These can't start on the machines in CI. They are listed, so that nobody takes them for
 # tested, but don't fail the run every night.
@@ -43,7 +53,7 @@ CANT_START = {
     "macos": {"kitty": "GitHub's Macs have no OpenGL 3.3"},
 }
 # Where tmux isn't tried.
-WITHOUT_TMUX = {"console"}
+WITHOUT_TMUX = {"wsl": ["console"], "windows-2025": EXPECTED["windows-2025"]}
 
 
 def read(path):
@@ -54,7 +64,7 @@ def read(path):
     return screen["path"][-1]["kind"].get("value"), report["locality"].get("value"), *can
 
 
-def check(folder, name, expected):
+def check(system, folder, name, expected):
     """What to say about one terminal, and why."""
     wrong = []
     direct = folder / f"{name}.json"
@@ -62,7 +72,7 @@ def check(folder, name, expected):
         return "not tested", "no report"
     if (said := read(direct)) != expected:
         wrong.append(f"{said}, not {expected}")
-    if name not in WITHOUT_TMUX:
+    if name not in WITHOUT_TMUX.get(system, []):
         in_tmux = folder / f"{name}-tmux.json"
         if not in_tmux.exists() or not in_tmux.stat().st_size:
             return "not tested", "; ".join([*wrong, "no report from tmux"])
@@ -79,7 +89,7 @@ def main():
         version = folder / f"{name}.version"
         version = version.read_text().strip() if version.exists() else "?"
         try:
-            result, why = check(folder, name, expected)
+            result, why = check(system, folder, name, expected)
         except (KeyError, TypeError, ValueError) as error:
             result, why = "wrong", f"a report that can't be used: {error!r}"
         rows.append((name, version, result, why))
