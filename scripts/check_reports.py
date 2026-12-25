@@ -43,17 +43,28 @@ EXPECTED = {
         "console": (None, None, False, False, False, False),
         "git-bash": ("mintty", None, False, False, False, None),
         "git-bash-pipes": ("mintty", None, None, None, None, None),
-        "ssh-from-console": (None, None, False, False, False, None),
+        # The old console says nothing about the keyboard, and then detty waits in vain.
+        "ssh-from-console": (None, None, False, None, False, None),
         "ssh-from-git-bash": ("mintty", None, False, False, False, None),
     },
+    "windows-2022": {
+        "console": (None, None, False, False, False, None),
+        # This ConPTY lets mintty say itself that it can't.
+        "git-bash": ("mintty", None, False, False, False, False),
+        "git-bash-pipes": ("mintty", None, None, None, None, None),
+        "ssh-from-console": (None, None, False, None, False, None),
+        "ssh-from-git-bash": (None, None, False, False, False, False),
+    },
 }
+EXPECTED["windows-11-arm"] = EXPECTED["windows-2025"]
 # These can't start on the machines in CI. They are listed, so that nobody takes them for
 # tested, but don't fail the run every night.
 CANT_START = {
     "macos": {"kitty": "GitHub's Macs have no OpenGL 3.3"},
 }
 # Where tmux isn't tried.
-WITHOUT_TMUX = {"wsl": ["console"], "windows-2025": EXPECTED["windows-2025"]}
+WITHOUT_TMUX = {"wsl": ["console"]}
+WITHOUT_TMUX |= {name: cases for name, cases in EXPECTED.items() if name.startswith("windows")}
 
 
 def read(path):
