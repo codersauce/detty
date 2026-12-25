@@ -10,9 +10,9 @@ screen on this machine, and what can their terminal do?
 - **Without side effects.** It changes no settings, and gives back every key that was
   typed while it asked the terminal.
 
-It runs on macOS and Linux. **On Windows it doesn't look at parent processes yet**, so it
-says "not asked" about where the screen is, except after an ssh login. In WSL it is a
-Linux program. It is young: see
+It runs on macOS and Linux, and from version 0.2.0 on Windows. **On Windows it doesn't look
+at parent processes yet**, so it says "not asked" about where the screen is, except after an
+ssh login. In WSL it is a Linux program. It is young: see
 [what is tested](#what-is-tested).
 
 ## The command
