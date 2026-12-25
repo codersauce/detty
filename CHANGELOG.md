@@ -10,7 +10,8 @@ version can change the interface.
 
 - `MultiplexerKind::HerdrCore`: herdr-core, with the command `hc`. Until now detty took it for
   Ghostty, because it is built with Ghostty's engine, which answers when the terminal is
-  asked for its name. Who is attached is unknown, because herdr-core doesn't tell.
+  asked for its name. Who is attached is unknown, because herdr-core doesn't tell. At the other
+  end of an ssh login, the version in that answer is a hint.
 - `TerminalKind::Vte`: a terminal that is built with VTE, if nothing tells which one. detty
   knows it by `VTE_VERSION` and by its answer, also over ssh. GNOME Terminal and Xfce
   Terminal keep their own names. The version is that of VTE, as a number: 7600 is 0.76.0.

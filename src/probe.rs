@@ -14,7 +14,7 @@ use crate::{
         Certainty::{Certain, Hint, Likely},
         Claims, Fact, Source,
     },
-    identity::{self, Name},
+    identity::{self, Identity, Name},
     layers, quirks,
     report::{
         CellSize, Colors, Layer, Multiplexer, MultiplexerKind, Report, Support, TerminalKind,
@@ -367,7 +367,7 @@ impl Round {
             _ => None,
         });
         if let Some(identity) = name {
-            add_name(report, identity.name, identity.version);
+            add_name(report, identity);
         } else if self.is_console_window() {
             name_console(report);
         }
@@ -536,11 +536,16 @@ fn support(reaction: Reaction) -> Fact<Support> {
 }
 
 /// The name belongs to the nearest layer: the multiplexer, or else the terminal.
-fn add_name(report: &mut Report, name: Name, version: Option<String>) {
+fn add_name(report: &mut Report, identity: Identity) {
     let said = "it was asked, and said so";
+    let (certainty, seen) = identity.seen();
+    let Identity { name, version } = identity;
     let version = version.map(|version| told(version, said));
     let add_to = |multiplexer: &mut Multiplexer, kind| {
-        multiplexer.kind.weigh(told(kind, said));
+        let seen = seen.unwrap_or(said);
+        multiplexer
+            .kind
+            .weigh(Fact::known(kind, certainty, Source::Terminal, seen));
         if let Some(version) = version.clone() {
             multiplexer.version.weigh(version);
         }

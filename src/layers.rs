@@ -211,18 +211,16 @@ fn multiplexer_beyond<S: System>(
 ) -> Option<Multiplexer> {
     let mut claims = Claims::new();
     let mut version = None;
-    if let Some(Identity {
-        name: Name::Multiplexer(kind),
-        version: told,
-    }) = viewpoint.identity()
+    if let Some(identity) = viewpoint.identity()
+        && let Name::Multiplexer(kind) = identity.name
     {
-        claims.claim(
-            *kind,
-            Certain,
-            Source::Multiplexer,
-            format!("it said so when it was asked by {}", viewpoint.subject()),
+        let (certainty, seen) = identity.seen();
+        let observation = seen.map_or_else(
+            || format!("it said so when it was asked by {}", viewpoint.subject()),
+            Into::into,
         );
-        version.clone_from(told);
+        claims.claim(kind, certainty, Source::Multiplexer, observation);
+        version.clone_from(&identity.version);
     }
     // TERM crosses ssh, so it can tell about a multiplexer over there.
     if behind_connection {

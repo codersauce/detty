@@ -283,6 +283,40 @@ fn herdr_core_is_not_taken_for_the_terminal_that_it_is_built_with() {
 }
 
 #[test]
+fn herdr_core_is_noticed_on_the_other_side_of_ssh() {
+    let ask = |version: &str| {
+        let system = FakeSystem::linux()
+            .parents(&["bash", "sshd-session"])
+            .variable("SSH_CONNECTION", REMOTE_LOGIN)
+            .variable("TERM", "xterm-256color");
+        let mut report = detect(system);
+        let mut probe = Probe::new(&report);
+        probe.feed(format!("\x1bP>|ghostty {version}\x1b\\\x1b[?62;22c").as_bytes());
+        probe.finish(&mut report);
+        report
+    };
+    let report = ask("1.3.2-dev");
+    let screen = only_screen(&report);
+    let [
+        Layer::Connection(_),
+        Layer::Multiplexer(found),
+        Layer::Terminal(_),
+    ] = screen.path.as_slice()
+    else {
+        panic!("ssh, herdr-core and a terminal, not {:?}", screen.path);
+    };
+    assert_eq!(found.kind.value(), Some(&MultiplexerKind::HerdrCore));
+    assert_eq!(found.kind.certainty(), Some(Certainty::Hint));
+    assert_eq!(terminal(screen), None);
+    // What is known about Ghostty doesn't count.
+    assert_eq!(report.capabilities.hyperlinks.value(), None);
+    assert_eq!(report.locality.value(), Some(&Overall::Remote));
+
+    let ghostty = ask("1.3.2-main+e3ebb1d1b");
+    assert_eq!(terminal(only_screen(&ghostty)), Some(TerminalKind::Ghostty));
+}
+
+#[test]
 fn a_window_opened_from_tmux_is_not_in_tmux() {
     let report = detect(
         FakeSystem::linux()

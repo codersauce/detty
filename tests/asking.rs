@@ -124,6 +124,15 @@ fn two_people_on_one_session_are_mixed() {
 }
 
 #[test]
+fn herdr_core_around_tmux_is_noticed_across_ssh() {
+    let system = in_tmux(&client(501, "ghostty 1.3.2-dev"))
+        .processes(501, &["tmux: client", "bash", "sshd-session"])
+        .process_variable(501, "SSH_CONNECTION", "192.0.2.7 50000 198.51.100.1 22");
+    let report = detect(system);
+    assert_eq!(path(&screens(&report)[0]), ["ssh", "herdr-core", "?"]);
+}
+
+#[test]
 fn old_variables_of_the_pane_do_not_matter() {
     let system = in_tmux(&client(501, ""))
         .processes(501, &["tmux: client", "ghostty"])
