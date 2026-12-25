@@ -17,6 +17,11 @@ use crate::{
 /// Longest version we repeat. Variables can come from another machine.
 const MAX_VERSION_LENGTH: usize = 64;
 
+pub(crate) const TERM_PROGRAM_VERSION: &str = "TERM_PROGRAM_VERSION";
+
+/// Set by every terminal that is built with VTE, whatever its own name is.
+pub(crate) const VTE_VERSION: &str = "VTE_VERSION";
+
 /// A variable that suggests a multiplexer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Marker {
@@ -151,6 +156,16 @@ pub(crate) fn claim_terminal(viewpoint: &Viewpoint<'_, impl System>, claims: &mu
             claims.claim(kind, Hint, Source::Environment, format!("{name} is set"));
         }
     }
+    // It names only the engine, and programs that a VTE terminal starts inherit it, also
+    // other terminals. So it counts only if nothing else names one.
+    if viewpoint.variable(VTE_VERSION).is_some() {
+        let observation = format!("{VTE_VERSION} is set");
+        if claims.is_undecided() {
+            claims.claim(Term::Vte, Hint, Source::Environment, observation);
+        } else {
+            claims.note(Source::Environment, observation);
+        }
+    }
 }
 
 fn terminal_from_term(term: &str) -> Option<Term> {
@@ -188,6 +203,7 @@ fn terminal_named(program: &str) -> Option<Term> {
         "iterm.app" | "iterm2" => Some(Term::ITerm2),
         "kitty" => Some(Term::Kitty),
         "mintty" => Some(Term::Mintty),
+        "orca" => Some(Term::Orca),
         "rio" => Some(Term::Rio),
         "vscode" => Some(Term::VsCode),
         "warpterminal" => Some(Term::Warp),
@@ -208,6 +224,11 @@ pub(crate) fn terminal_version(
         .flatten()
 }
 
+/// The version of VTE, as the number that it also gives when it is asked: 7600 is 0.76.0.
+pub(crate) fn vte_version(viewpoint: &Viewpoint<'_, impl System>) -> Option<String> {
+    plain_text(&viewpoint.variable(VTE_VERSION)?)
+}
+
 /// `TERM_PROGRAM_VERSION`, if `TERM_PROGRAM` names this multiplexer.
 pub(crate) fn multiplexer_version(
     viewpoint: &Viewpoint<'_, impl System>,
@@ -221,7 +242,7 @@ pub(crate) fn multiplexer_version(
 
 fn program_version(viewpoint: &Viewpoint<'_, impl System>) -> Option<String> {
     viewpoint
-        .variable("TERM_PROGRAM_VERSION")
+        .variable(TERM_PROGRAM_VERSION)
         .and_then(|version| plain_text(&version))
 }
 

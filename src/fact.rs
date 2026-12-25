@@ -257,6 +257,15 @@ impl<T: PartialEq> Fact<T> {
         self.evidence.append(&mut loser.evidence);
     }
 
+    /// Adds something worth showing that doesn't change the answer.
+    pub(crate) fn note(&mut self, source: Source, observation: impl Into<String>) {
+        self.evidence.push(Evidence {
+            source,
+            observation: observation.into(),
+            stance: Stance::Neutral,
+        });
+    }
+
     /// The same answer, seen from further away: at most likely, with one more
     /// observation.
     pub(crate) fn seen_through(mut self, source: Source, observation: &str) -> Self {
@@ -344,6 +353,25 @@ impl<T: PartialEq> Claims<T> {
     /// Whether nothing claims an answer yet.
     pub(crate) fn is_undecided(&self) -> bool {
         self.claims.iter().all(|claim| claim.value.is_none())
+    }
+
+    /// Turns the claims for `general` into notes if the others agree on an answer that
+    /// is a kind of it, so that a general answer doesn't dispute a more exact one.
+    pub(crate) fn prefer_exact(&mut self, general: &T, is_kind_of_it: impl Fn(&T) -> bool) {
+        let others = || {
+            let values = self.claims.iter().filter_map(|claim| claim.value.as_ref());
+            values.filter(|(value, _)| value != general)
+        };
+        let strongest = others().map(|(_, certainty)| *certainty).max();
+        let mut leaders = others().filter(|(_, certainty)| Some(*certainty) == strongest);
+        let is_exact = leaders.next().is_some_and(|(first, _)| {
+            is_kind_of_it(first) && leaders.all(|(other, _)| other == first)
+        });
+        if is_exact {
+            for claim in &mut self.claims {
+                claim.value.take_if(|(value, _)| value == general);
+            }
+        }
     }
 
     /// Leaves the question open because somebody else has to be asked first.
@@ -489,6 +517,31 @@ mod tests {
         let mut open = Fact::<u8>::not_asked("a test");
         open.weigh(Claims::new().not_in_time("late"));
         assert!(matches!(open.answer(), Answer::NotInTime { .. }));
+    }
+
+    #[test]
+    fn a_general_claim_yields_only_to_one_exact_answer() {
+        let decide = |exact: &[(&'static str, Certainty)]| {
+            let mut claims = Claims::new();
+            claims.claim("fruit", Certainty::Certain, Source::Terminal, "it said so");
+            for (value, certainty) in exact {
+                claims.claim(*value, *certainty, Source::Environment, "a variable");
+            }
+            claims.prefer_exact(&"fruit", |value| matches!(*value, "apple" | "pear"));
+            let fact = claims.decide("nothing found");
+            (fact.value().copied(), fact.certainty())
+        };
+        let general = (Some("fruit"), Some(Certainty::Certain));
+        let hint = Certainty::Hint;
+        assert_eq!(decide(&[]), general);
+        assert_eq!(decide(&[("apple", hint)]), (Some("apple"), Some(hint)));
+        // Not one of them, or not clear which one.
+        assert_eq!(decide(&[("stone", hint)]), general);
+        assert_eq!(decide(&[("apple", hint), ("pear", hint)]), general);
+        assert_eq!(
+            decide(&[("apple", hint), ("stone", Certainty::Likely)]),
+            general
+        );
     }
 
     #[test]

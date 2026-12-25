@@ -312,8 +312,18 @@ more, and a terminal that isn't in the table is unknown.
 | Unicode placeholders: yes | kitty from 0.28, Ghostty | [kitty](https://sw.kovidgoyal.net/kitty/graphics-protocol/), [Ghostty](https://github.com/ghostty-org/ghostty/blob/main/src/terminal/kitty/graphics_unicode.zig) |
 | Unicode placeholders: no, although Kitty images are accepted | WezTerm, Konsole, contour, iTerm2, Zellij | [ratatui-image](https://github.com/ratatui/ratatui-image/blob/master/src/picker.rs) |
 | iTerm2 images: yes | iTerm2, WezTerm, mintty | [iTerm2](https://iterm2.com/documentation-images.html), [WezTerm](https://wezterm.org/imgcat.html), [mintty](https://github.com/mintty/mintty/wiki/CtrlSeqs) |
-| Links: yes | Alacritty, foot, Ghostty, GNOME Terminal, Hyper, iTerm2, kitty, mintty, Rio, VS Code, WezTerm, Windows Terminal, Xfce Terminal | [OSC 8 adoption](https://github.com/Alhadis/OSC8-Adoption), and [tmux](https://github.com/tmux/tmux/blob/master/tty-features.c) for Rio |
+| Links: yes | Alacritty, foot, Ghostty, GNOME Terminal, Hyper, iTerm2, kitty, mintty, Orca, Rio, VS Code, WezTerm, Windows Terminal, Xfce Terminal | [OSC 8 adoption](https://github.com/Alhadis/OSC8-Adoption), [tmux](https://github.com/tmux/tmux/blob/master/tty-features.c) for Rio, and [Orca](https://github.com/stablyai/orca/blob/HEAD/docs/site/content/docs/terminal.mdx) |
+| Built with VTE, and says only that when asked | GNOME Terminal, Xfce Terminal | [VTE](https://github.com/GNOME/vte/blob/master/src/vteseq.cc) |
 | The cell size can be in points | iTerm2 | [ratatui-image](https://github.com/ratatui/ratatui-image/blob/master/src/picker.rs) |
+
+**VTE** is an engine, and not a terminal. Its name (`VTE(7600)`, `VTE_VERSION`) is the answer
+only if nothing names a terminal that is built with it. It never disputes such a name, and
+its version isn't the version of that terminal. Links are unknown for it, because each
+terminal has to turn them on.
+
+**Orca** is known only by `TERM_PROGRAM`, and not among the parents: it can show its sessions
+on another machine, so its process doesn't tell where the screen is. The screen reader of
+GNOME is called `orca`, too.
 
 VS Code draws images only after the user turns it on, and Konsole shows links only
 then, so they aren't in those rows.

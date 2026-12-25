@@ -20,6 +20,14 @@ use crate::{
 /// The first version of kitty with Unicode placeholders.
 const KITTY_WITH_PLACEHOLDERS: (u32, u32) = (0, 28);
 
+/// Whether this terminal is built with VTE, and says only that when it is asked.
+pub(crate) const fn is_built_with_vte(kind: TerminalKind) -> bool {
+    matches!(
+        kind,
+        TerminalKind::GnomeTerminal | TerminalKind::Xfce4Terminal
+    )
+}
+
 /// Whether Kitty images can be placed with Unicode characters.
 pub(crate) fn placeholders(name: Name, version: Option<&str>) -> Option<Support> {
     match name {
@@ -52,7 +60,8 @@ fn iterm2_images(name: Name) -> Option<Support> {
 }
 
 /// Whether the terminal shows links. Terminals ignore them if they can't, so a wrong
-/// "no" would cost more than an "unknown", and the others are unknown.
+/// "no" would cost more than an "unknown", and the others are unknown. So is VTE, where
+/// each terminal has to turn them on.
 fn hyperlinks(name: Name) -> Option<Support> {
     matches!(
         name,
@@ -65,6 +74,7 @@ fn hyperlinks(name: Name) -> Option<Support> {
                 | TerminalKind::ITerm2
                 | TerminalKind::Kitty
                 | TerminalKind::Mintty
+                | TerminalKind::Orca
                 | TerminalKind::Rio
                 | TerminalKind::VsCode
                 | TerminalKind::WezTerm

@@ -119,6 +119,36 @@ fn the_name_goes_to_the_layer_that_answered() {
 }
 
 #[test]
+fn vte_does_not_replace_the_name_of_a_terminal_built_with_it() {
+    let ask = |system: FakeSystem| {
+        let mut report = Detector::with_system(system.variable("TERM", "xterm-256color")).detect();
+        let mut probe = Probe::new(&report);
+        probe.feed(b"\x1bP>|VTE(8401)\x1b\\");
+        probe.feed(DONE);
+        probe.finish(&mut report);
+        let screens = report.screens.value().expect("one screen");
+        let Some(Layer::Terminal(terminal)) = screens[0].path.last() else {
+            panic!("the path must end at a terminal");
+        };
+        (
+            terminal.kind.value().copied(),
+            terminal.kind.certainty(),
+            terminal.version.value().cloned(),
+        )
+    };
+    let gnome = FakeSystem::linux().parents(&["bash", "gnome-terminal-server"]);
+    assert_eq!(
+        ask(gnome),
+        (Some(TerminalKind::GnomeTerminal), Some(Certain), None)
+    );
+    let vte = (Some(TerminalKind::Vte), Some(Certain), Some("8401".into()));
+    assert_eq!(ask(FakeSystem::linux().parents(&["bash", "sshd"])), vte);
+    // An unknown terminal that is built with it, and an old variable that is wrong.
+    let other = FakeSystem::linux().parents(&["bash", "some-new-terminal"]);
+    assert_eq!(ask(other.variable("KONSOLE_VERSION", "250402")), vte);
+}
+
+#[test]
 fn terminals_that_would_show_the_questions_are_not_asked() {
     let of = |system| Probe::new(&Detector::with_system(system).detect()).questions();
     let linux = || FakeSystem::linux().parents(&["bash"]);
