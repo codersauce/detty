@@ -91,7 +91,7 @@ the versions and dates.
   documentation, not from trying them. Such answers are at most "likely".
 - Many terminals can set the clipboard (OSC 52) but don't tell, so that is often
   unknown.
-- Zellij, GNU Screen and herdr are recognised, but don't tell who is attached.
+- Zellij, GNU Screen, herdr and herdr-core are recognised, but don't tell who is attached.
 - A local terminal that is itself seen through VNC, a remote desktop or a browser
   counts as local.
 

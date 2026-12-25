@@ -35,6 +35,8 @@ const PROGRAMS: &[Entry] = &[
     ("screen", Role::Multiplexer(Mux::Screen), Certain),
     ("zellij", Role::Multiplexer(Mux::Zellij), Certain),
     ("herdr", Role::Multiplexer(Mux::Herdr), Certain),
+    // Its command is `hc`, which is a link to this name.
+    ("herdr-core", Role::Multiplexer(Mux::HerdrCore), Certain),
     ("rex", Role::Multiplexer(Mux::Rex), Likely),
     (
         "wezterm-mux-server",

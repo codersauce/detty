@@ -442,6 +442,7 @@ named! {
         Screen => "GNU Screen",
         Zellij => "Zellij",
         Herdr => "herdr",
+        HerdrCore => "herdr-core",
         Rex => "Rex",
         WezTermMux => "WezTerm multiplexer",
         Abduco => "abduco",

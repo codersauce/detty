@@ -213,6 +213,41 @@ fn a_multiplexer_without_a_client_list_is_unknown() {
 }
 
 #[test]
+fn herdr_core_is_not_taken_for_the_terminal_that_it_is_built_with() {
+    let in_herdr_core = |system: FakeSystem| {
+        let system = system
+            .variable("TERM", "xterm-256color")
+            .variable("TERM_PROGRAM", "ghostty")
+            .variable("HC_TERMINAL_ID", "t1");
+        let mut report = detect(system);
+        let mut probe = Probe::new(&report);
+        probe.feed(b"\x1bP>|ghostty 1.3.2-dev\x1b\\\x1b[?62;22c");
+        probe.finish(&mut report);
+        report
+    };
+    for (system, certainty) in [
+        (
+            // Whoever started it, and from where, says nothing about who is looking.
+            FakeSystem::linux()
+                .parents(&["bash", "herdr-core", "bash", "gnome-terminal-server"])
+                .variable("SSH_CONNECTION", REMOTE_LOGIN),
+            Certainty::Certain,
+        ),
+        (FakeSystem::windows(), Certainty::Hint),
+    ] {
+        let report = in_herdr_core(system);
+        let [multiplexer] = report.inside.as_slice() else {
+            panic!("one multiplexer");
+        };
+        assert_eq!(multiplexer.kind.value(), Some(&MultiplexerKind::HerdrCore));
+        assert_eq!(multiplexer.kind.certainty(), Some(certainty));
+        assert_eq!(multiplexer.version.value(), None);
+        assert_eq!(report.screens.value(), None);
+        assert!(is_open(&report));
+    }
+}
+
+#[test]
 fn a_window_opened_from_tmux_is_not_in_tmux() {
     let report = detect(
         FakeSystem::linux()
