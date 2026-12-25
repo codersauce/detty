@@ -56,9 +56,9 @@ Each one directly and in tmux on the same machine.
 | WezTerm | macOS | 20240203 | 2026-12-24 | nightly |
 | Windows Terminal | Windows | 1.23, 1.25 | 2026-12-25 | nightly |
 | mintty (Git Bash) | Windows | 3.8.3 | 2026-12-25 | nightly, with and without ConPTY |
-| Old console window | Windows | Server 2022 and 2025, Windows 11 | 2026-12-25 | nightly; detty can't name it |
+| Old console window | Windows | Server 2022 and 2025, Windows 11 | 2026-12-25 | nightly |
 | Windows Terminal | WSL2 | 1.23 | 2026-12-24 | nightly only |
-| Old console window, without tmux | WSL2 | Windows Server 2025 | 2026-12-24 | nightly only; detty can't name it |
+| Old console window, without tmux | WSL2 | Windows Server 2025 | 2026-12-24 | nightly only |
 | kitty | macOS | | **not tested** | GitHub's Macs have no OpenGL 3.3 |
 | Contour, Hyper, JetBrains, Linux console, mlterm, Rio, st, VS Code, Warp, Zed | | | **not tested** | |
 

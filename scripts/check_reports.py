@@ -34,13 +34,13 @@ EXPECTED = {
     },
     "wsl": {
         "windows-terminal": ("Windows Terminal", "local", False, False, True, True),
-        "console": (None, None, False, False, False, False),
+        "console": ("Windows console", None, False, False, False, False),
     },
     # On Windows itself, detty doesn't look yet where the screen is. ConPTY keeps images
     # away from Git Bash, and its "no" about synchronized output isn't that of mintty.
     "windows-2025": {
         "windows-terminal": ("Windows Terminal", None, False, False, True, True),
-        "console": (None, None, False, False, False, False),
+        "console": ("Windows console", None, False, False, False, False),
         "git-bash": ("mintty", None, False, False, False, None),
         "git-bash-pipes": ("mintty", None, None, None, None, None),
         # The old console says nothing about the keyboard, and then detty waits in vain.
@@ -48,7 +48,7 @@ EXPECTED = {
         "ssh-from-git-bash": ("mintty", None, False, False, False, None),
     },
     "windows-2022": {
-        "console": (None, None, False, False, False, None),
+        "console": ("Windows console", None, False, False, False, None),
         # This ConPTY lets mintty say itself that it can't.
         "git-bash": ("mintty", None, False, False, False, False),
         "git-bash-pipes": ("mintty", None, None, None, None, None),

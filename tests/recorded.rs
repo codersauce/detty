@@ -48,6 +48,7 @@ fn system(case: &Value) -> FakeSystem {
     let mut system = match string(&case["system"]) {
         "linux" => FakeSystem::linux(),
         "macos" => FakeSystem::mac(),
+        "windows" => FakeSystem::windows(),
         other => panic!("unknown system {other}"),
     };
     // Each is `[ID, parent, name, variables]`, and the first is this program.

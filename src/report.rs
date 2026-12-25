@@ -491,6 +491,7 @@ named! {
         VsCode => "VS Code",
         Warp => "Warp",
         WezTerm => "WezTerm",
+        WindowsConsole => "Windows console",
         WindowsTerminal => "Windows Terminal",
         Xfce4Terminal => "Xfce Terminal",
         Xterm => "xterm",

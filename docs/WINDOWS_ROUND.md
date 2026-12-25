@@ -32,7 +32,7 @@ If something differs, keep all of the output. It hides the names of your compute
 | | Where | What to expect |
 |---|---|---|
 | 1 | **Windows Terminal**, PowerShell | `terminal: Windows Terminal`, `Sixel images: supported`, `colors: 24-bit`. `locality` says "not asked", because detty doesn't look for it on Windows yet |
-| 2 | **Old console**: Windows+R, `conhost.exe powershell` | `terminal: unknown`, `Kitty images` and `Sixel images: unsupported` |
+| 2 | **Old console**: Windows+R, `conhost.exe powershell` | `terminal: Windows console`, `Kitty images` and `Sixel images: unsupported` |
 | 3 | **Git Bash**, its own window | `terminal: mintty (certain)`, `iTerm2 images: supported`. `Kitty images` and `Sixel images` are "unsupported", because the Windows console in between (ConPTY) doesn't pass them on |
 | 4 | **Git Bash again**: `MSYS=disable_pcon bash -c detty` | `terminal: mintty (hint)`. Kitty and Sixel images are "not asked: this terminal gives programs a pipe instead of a console" |
 | 5 | **VS Code**, its terminal | `terminal: VS Code` |
