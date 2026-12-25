@@ -536,6 +536,10 @@ So DA1 can't be the end there, and its list isn't the terminal's. It shows who s
   asked last before DA1. A terminal that doesn't know it costs the whole limit.
 - ConPTY drops Kitty and Sixel images, so they are "no" behind it. It passes on images of
   iTerm2, links, the clipboard and 24-bit color.
+- An image of iTerm2 gets through ConPTY, but not always to the right place. In Git Bash, red
+  drew one at the right edge, and the screen scrolled (seen once, on 2026-12-25). Probably
+  ConPTY passes the image on at once, and moves the cursor later. A program that uses the
+  whole screen shouldn't rely on it there.
 - The replies can cross an ssh connection, so this counts on every system.
 - A console that is a window has a font with a width, and ConPTY has one without. This
   tells the two meanings of `1;0` apart, but only on Windows itself.
