@@ -10,10 +10,10 @@ screen on this machine, and what can their terminal do?
 - **Without side effects.** It changes no settings, and gives back every key that was
   typed while it asked the terminal.
 
-It runs on macOS and Linux, and from version 0.2.0 on Windows. **On Windows it doesn't look
-at parent processes yet**, so it says "not asked" about where the screen is, except after an
-ssh login. In WSL it is a Linux program. It is young: see
-[what is tested](#what-is-tested).
+It runs on macOS, Linux and Windows. **On Windows it doesn't look at parent processes,
+containers and virtual machines yet.** It says "not asked" about them, and about where the
+screen is, except after an ssh login. In WSL it is a Linux program, and knows more. It is
+young: see [what is tested](#what-is-tested).
 
 ## The command
 
@@ -22,6 +22,11 @@ cargo install detty
 detty          # everything it found, and why
 detty --json
 ```
+
+Without Rust on Windows, there is a `detty.exe` to try: open the newest run of
+[Real terminals](https://github.com/codersauce/detty/actions/workflows/terminals.yml) and
+take `detty-windows`. That needs a GitHub login. The file is a build of that night, and not
+part of the crate or of a release.
 
 A part of the answer, for `ssh localhost` inside Rex:
 
@@ -59,7 +64,7 @@ for evidence in report.locality.evidence() {
 }
 
 // Ask the terminal, before anything else reads the input.
-let asked = detector.ask_terminal(&mut report, Duration::from_millis(100));
+let asked = detector.ask_terminal(&mut report, Duration::from_millis(500));
 let images = report.capabilities.kitty_graphics.value() == Some(&Support::Yes);
 println!("local: {local}, images: {images}, typed meanwhile: {:?}", asked.typed);
 ```
@@ -101,5 +106,5 @@ connected, and the size of the window. Read it before you send it.
 
 ## Licence
 
-[MIT](LICENSE). It needs Rust 1.88 or newer and two small crates, `libc` and
-`serde_json`.
+[MIT](LICENSE). It needs Rust 1.88 or newer and two small crates: `serde_json`,
+and `libc` or, on Windows, `windows-sys`.

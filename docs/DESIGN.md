@@ -31,7 +31,7 @@ let detector = Detector::new();
 let mut report = detector.detect();
 
 // Questions to the terminal, before the event loop starts. One deadline for all.
-let typed = detector.ask_terminal(&mut report, Duration::from_millis(100)).typed;
+let typed = detector.ask_terminal(&mut report, Duration::from_millis(500)).typed;
 editor.handle_input(&typed); // whatever the user typed meanwhile
 
 let clipboard = match report.locality.value() {
