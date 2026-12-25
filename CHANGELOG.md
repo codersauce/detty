@@ -4,7 +4,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/). Before 1.0, a new minor
 version can change the interface.
 
-## [0.2.0] - DATE
+## [0.2.0] - 2026-12-25
 
 detty now runs on Windows, and doesn't take the Windows console for the terminal any more.
 
