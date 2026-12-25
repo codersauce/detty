@@ -16,7 +16,10 @@ use detty::{Detector, Question, Reaction, json, json::Privacy};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HANDLE},
     System::{
-        Console::{COORD, ClosePseudoConsole, CreatePseudoConsole, GetConsoleMode, HPCON},
+        Console::{
+            COORD, ClosePseudoConsole, CreatePseudoConsole, GetConsoleMode, HPCON, INPUT_RECORD,
+            INPUT_RECORD_0, KEY_EVENT, KEY_EVENT_RECORD, KEY_EVENT_RECORD_0, WriteConsoleInputW,
+        },
         Pipes::CreatePipe,
         Threading::{
             CreateProcessW, EXTENDED_STARTUPINFO_PRESENT, InitializeProcThreadAttributeList,
@@ -31,6 +34,8 @@ use windows_sys::Win32::{
 const LAST_QUESTION: &[u8] = b"\x1b[14t";
 const LIMIT: Duration = Duration::from_secs(2);
 const REPORT: &str = "DETTY_TEST_REPORT";
+/// The name of the case in which keys were pressed before the question.
+const EARLY: &str = "early-keys";
 
 #[test]
 fn the_terminal_behind_conpty_is_heard_and_keys_are_kept() {
@@ -59,6 +64,18 @@ fn a_silent_terminal_behind_conpty_costs_the_limit_and_no_key() {
     assert!(told.contains("name Outstanding"), "{told}");
     assert!(told.contains("modes put back true"), "{told}");
     assert!(time >= LIMIT, "{time:?}");
+}
+
+/// These are in the queue as the console reports keys, without any sequence.
+#[test]
+fn keys_from_before_the_question_come_back_as_a_terminal_sends_them() {
+    let (told, _) = ask(EARLY, "\x1b[?0ulate\x1b[4;630;1210t");
+    let typed = r#"typed "\u{1b}[A\u{1b}[3;5~\u{1b}x\u{1b}[Z\u{7f}\u{1b}:é😀late""#;
+    assert!(told.contains(typed), "{told}");
+    // After the arrow, Ctrl+Delete, Alt+X, Shift+Tab, Backspace, and between Esc and `:`.
+    assert!(told.contains("read ends [3, 9, 11, 14, 15, 16, "), "{told}");
+    assert!(told.contains("keyboard Confirmed"), "{told}");
+    assert!(told.contains("outstanding []"), "{told}");
 }
 
 /// What a program inside of ConPTY found, and how long asking took.
@@ -98,6 +115,9 @@ fn inside_of_conpty() {
         let (input, output) = (std::io::stdin(), std::io::stdout());
         (mode(input.as_raw_handle()), mode(output.as_raw_handle()))
     };
+    if path.to_string_lossy().contains(EARLY) {
+        press_keys();
+    }
     let before = modes();
     let detector = Detector::new().ask_multiplexers(None);
     let mut report = detector.detect();
@@ -105,9 +125,10 @@ fn inside_of_conpty() {
     let asked = detector.ask_terminal(&mut report, LIMIT);
     let time = start.elapsed();
     let told = format!(
-        "{}\ntyped {:?}\nname {:?}, keyboard {:?}\noutstanding {:?}\nfailure {:?}\nmodes put back {}\n{}",
+        "{}\ntyped {:?}\nread ends {:?}\nname {:?}, keyboard {:?}\noutstanding {:?}\nfailure {:?}\nmodes put back {}\n{}",
         time.as_millis(),
         String::from_utf8_lossy(&asked.typed),
+        asked.read_ends,
         asked.reaction(Question::Name),
         asked.reaction(Question::KittyKeyboard),
         asked.outstanding,
@@ -117,6 +138,59 @@ fn inside_of_conpty() {
     );
     assert_ne!(asked.reaction(Question::Name), Reaction::NotAsked);
     std::fs::write(path, told).expect("a report");
+}
+
+/// Puts keys into the queue of the console, as if somebody had typed while the program
+/// started.
+fn press_keys() {
+    const CTRL: u32 = 0x8;
+    const ALT: u32 = 0x2;
+    const SHIFT: u32 = 0x10;
+    const ENHANCED: u32 = 0x100;
+    let mut keys = vec![
+        (0x26, 0, ENHANCED),
+        (0x2e, 0, ENHANCED | CTRL),
+        (0x58, u16::from(b'x'), ALT),
+        (0x10, 0, SHIFT),
+        (0x09, 0x09, SHIFT),
+        (0x08, 0x08, 0),
+        (0x1b, 0x1b, 0),
+        (0xbe, u16::from(b':'), SHIFT),
+    ];
+    // Text without a key, as an input method sends it.
+    keys.extend("é😀".encode_utf16().map(|unit| (0xe7, unit, 0)));
+    let records: Vec<INPUT_RECORD> = keys
+        .iter()
+        .flat_map(|(code, unit, state)| [(1, *code, *unit, *state), (0, *code, *unit, *state)])
+        .map(|(is_down, code, unit, state)| INPUT_RECORD {
+            EventType: KEY_EVENT as u16,
+            Event: INPUT_RECORD_0 {
+                KeyEvent: KEY_EVENT_RECORD {
+                    bKeyDown: is_down,
+                    wRepeatCount: 1,
+                    wVirtualKeyCode: code,
+                    wVirtualScanCode: 0,
+                    uChar: KEY_EVENT_RECORD_0 { UnicodeChar: unit },
+                    dwControlKeyState: state,
+                },
+            },
+        })
+        .collect();
+    let mut written = 0;
+    let length = u32::try_from(records.len()).expect("a few keys");
+    // SAFETY: the pointer and length describe `records`, and the input is a console.
+    let result = unsafe {
+        WriteConsoleInputW(
+            std::io::stdin().as_raw_handle(),
+            records.as_ptr(),
+            length,
+            &raw mut written,
+        )
+    };
+    assert!(
+        result != 0 && written == length,
+        "the keys are in the queue"
+    );
 }
 
 fn pipe() -> (HANDLE, HANDLE) {

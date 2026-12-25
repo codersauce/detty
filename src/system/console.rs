@@ -24,6 +24,7 @@ use windows_sys::Win32::{
     UI::Input::KeyboardAndMouse::VK_MENU,
 };
 
+use super::keys::Key;
 use crate::probe::Probe;
 
 /// The console, without echo and line editing for as long as this lives.
@@ -124,8 +125,9 @@ impl Tty {
         }
         self.write(&probe.questions())?;
         while !probe.is_complete() && self.wait(deadline)? {
-            let bytes = events.take(&self.read()?);
-            typed.extend(probe.feed(&bytes));
+            for part in events.take(&self.read()?) {
+                typed.extend(probe.feed(&part));
+            }
         }
         Ok(())
     }
@@ -235,38 +237,65 @@ fn set_mode(console: RawHandle, mode: u32) -> bool {
 /// Turns key events into the bytes that a terminal elsewhere would send.
 #[derive(Default)]
 struct Events {
-    /// The first half of a character that needs two.
-    half: Option<u16>,
+    /// Text that isn't complete: replies, and keys that the console has translated.
+    text: Vec<u16>,
     /// What isn't a key.
     others: Vec<INPUT_RECORD>,
 }
 
 impl Events {
-    fn take(&mut self, records: &[INPUT_RECORD]) -> Vec<u8> {
-        let mut units: Vec<u16> = self.half.take().into_iter().collect();
+    /// The bytes in parts. Each key from before the console sent sequences is one, so that
+    /// Esc and then a key doesn't look like Alt with that key.
+    fn take(&mut self, records: &[INPUT_RECORD]) -> Vec<Vec<u8>> {
+        let mut parts = Vec::new();
         for record in records {
             if u32::from(record.EventType) != KEY_EVENT {
                 self.others.push(*record);
                 continue;
             }
             // SAFETY: the type says that this is a key, and any number is a valid unit.
-            let (key, unit) = unsafe {
-                let key = record.Event.KeyEvent;
-                (key, key.uChar.UnicodeChar)
+            let (event, unit) = unsafe {
+                let event = record.Event.KeyEvent;
+                (event, event.uChar.UnicodeChar)
             };
+            let is_down = event.bKeyDown != 0;
             // A character that was typed as a number with Alt comes when Alt goes up.
-            let counts = key.bKeyDown != 0 || key.wVirtualKeyCode == VK_MENU;
-            if counts && unit != 0 {
-                units.extend(std::iter::repeat_n(unit, key.wRepeatCount.max(1).into()));
+            let is_by_number = !is_down && event.wVirtualKeyCode == VK_MENU;
+            let is_half = (0xd800..0xe000).contains(&unit);
+            let count = usize::from(event.wRepeatCount.max(1));
+            if is_by_number || is_down && (event.wVirtualKeyCode == 0 || is_half) {
+                if unit != 0 {
+                    self.text.extend(std::iter::repeat_n(unit, count));
+                }
+            } else if is_down {
+                let key = Key {
+                    code: event.wVirtualKeyCode,
+                    unit,
+                    state: event.dwControlKeyState,
+                };
+                let sequence = key.sequence();
+                if !sequence.is_empty() {
+                    parts.push(self.complete_text());
+                    let sequence = String::from_utf16_lossy(&sequence).into_bytes();
+                    parts.extend(std::iter::repeat_n(sequence, count));
+                }
             }
         }
-        self.half = units.pop_if(|last| (0xd800..0xdc00).contains(last));
-        String::from_utf16_lossy(&units).into_bytes()
+        parts.push(self.complete_text());
+        parts
+    }
+
+    /// The text, but not the first half of a character that needs two.
+    fn complete_text(&mut self) -> Vec<u8> {
+        let half = self.text.pop_if(|last| (0xd800..0xdc00).contains(last));
+        let text = String::from_utf16_lossy(&self.text).into_bytes();
+        self.text.clear();
+        self.text.extend(half);
+        text
     }
 
     /// Half a character that never got its other half.
     fn finish(&mut self) -> Vec<u8> {
-        let half: Vec<u16> = self.half.take().into_iter().collect();
-        String::from_utf16_lossy(&half).into_bytes()
+        String::from_utf16_lossy(&std::mem::take(&mut self.text)).into_bytes()
     }
 }

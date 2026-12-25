@@ -349,6 +349,11 @@ pub struct Capabilities {
     /// sequences that aren't wrapped.
     pub kitty_through_tmux: Fact<Support>,
     /// Images with the iTerm2 protocol.
+    ///
+    /// Behind the Windows console (ConPTY), as in Git Bash, the image can appear in the
+    /// wrong place. Probably the console passes it on at once, but moves the cursor later.
+    /// There, [`Reaction::Intercepted`](crate::Reaction::Intercepted) is the reaction to
+    /// [`Question::KittyGraphics`](crate::Question::KittyGraphics).
     pub iterm2_images: Fact<Support>,
     /// Images with Sixel.
     pub sixel: Fact<Support>,

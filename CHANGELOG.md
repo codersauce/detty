@@ -4,35 +4,42 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/). Before 1.0, a new minor
 version can change the interface.
 
-## Unreleased
+## [0.2.0] - 2026-12-25
+
+detty now runs on Windows, and doesn't take the Windows console for the terminal any more.
+
+### Changed: what a program has to do
+
+- `Reaction` and `CommandError` can get more variants. A `match` on them needs a `_` arm.
+- `Reaction::Intercepted` is new: something between the program and the terminal kept the
+  question or answered it itself. For most programs it means the same as `Silent`.
+- `System::user_id` returns `Option<u32>`, because users on Windows have no number. Only
+  programs that call it themselves have to change.
+- The report from `Detector::detect_again` keeps what the terminal answered, if that still
+  holds. A program that asked again for every new report can stop doing that, except in
+  multiplexers other than tmux. In tmux, only the size of a cell is missing.
+- `Asked::outstanding` can also have the new `Question::WindowSize`. Nothing has to change,
+  except for a program that counts the questions.
 
 ### Added
 
-- detty runs on Windows. It reads the variables, the window size and the host name, and
-  asks the terminal through the console. Parent processes, containers and virtual machines
-  are "not asked" yet, each with its reason.
-- `Question::WindowSize`, and `Reaction::Intercepted` for questions that something between
-  the program and the terminal kept or answered itself.
+- **Windows.** detty reads the variables, the window size and the host name, and asks the
+  terminal through the console. It doesn't look at parent processes, containers and virtual
+  machines there yet, and says "not asked" with the reason. So the locality is only known
+  after an ssh login from another computer.
+- `Report::nearest`: the multiplexer or terminal that gets what the program writes.
+- `Asked::read_ends`: where a read ended in what was typed, which tells Esc and then a key
+  from Alt with that key. Windows also keeps keys apart that were pressed before detty asked.
 - `TerminalKind::WindowsConsole`: the old console of Windows, which doesn't tell its name.
   detty knows it by its answers, also from WSL and over ssh.
 - 24-bit color is known for Windows Terminal and the old console, also from WSL.
-- `Asked::read_ends`: where a read ended in what was typed, which tells Esc and then a key
-  from Alt with that key.
-- `Report::nearest`: the multiplexer or terminal that gets what the program writes.
-- `Platform::Windows` and `FakeSystem::windows`.
-
-### Changed
-
-- `System::user_id` returns an `Option`, because users on Windows have no number.
-- `Reaction` and `CommandError` can get more variants, so a `match` needs a `_` arm.
-- The report from `Detector::detect_again` keeps what the terminal answered, if that still
-  holds. Until now a program had to ask again.
+- `Platform::Windows`, and `FakeSystem::windows` for tests.
 
 ### Fixed
 
-- The console of Windows (ConPTY) can answer in place of the terminal, also over ssh. Its
-  "no Sixel" counted as the terminal's, and the terminal's own replies, which come later,
-  looked like typed text.
+- The known problem of 0.1: the console of Windows (ConPTY) can answer in place of the
+  terminal, also over ssh. Its "no Sixel" counted as the terminal's, and the terminal's own
+  replies, which come later, looked like typed text.
 
 ## [0.1.1] - 2026-12-25
 
@@ -75,5 +82,6 @@ The first version, for macOS and Linux.
 
 - Windows. detty doesn't compile there yet.
 
+[0.2.0]: https://github.com/codersauce/detty/releases/tag/v0.2.0
 [0.1.1]: https://github.com/codersauce/detty/releases/tag/v0.1.1
 [0.1.0]: https://github.com/codersauce/detty/releases/tag/v0.1.0

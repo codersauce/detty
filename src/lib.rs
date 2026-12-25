@@ -13,6 +13,10 @@
 //! # let _ = use_native_clipboard;
 //! ```
 //!
+//! It runs on macOS, Linux and Windows. On Windows, parent processes, containers and
+//! virtual machines are [`Answer::NotAsked`] for now, and with them the locality, except
+//! after an ssh login.
+//!
 //! What a report can't know: when a local terminal is itself seen through VNC, a
 //! remote desktop or a browser, it still counts as local.
 //!

@@ -31,7 +31,7 @@ let detector = Detector::new();
 let mut report = detector.detect();
 
 // Questions to the terminal, before the event loop starts. One deadline for all.
-let typed = detector.ask_terminal(&mut report, Duration::from_millis(100)).typed;
+let typed = detector.ask_terminal(&mut report, Duration::from_millis(500)).typed;
 editor.handle_input(&typed); // whatever the user typed meanwhile
 
 let clipboard = match report.locality.value() {
@@ -536,6 +536,10 @@ So DA1 can't be the end there, and its list isn't the terminal's. It shows who s
   asked last before DA1. A terminal that doesn't know it costs the whole limit.
 - ConPTY drops Kitty and Sixel images, so they are "no" behind it. It passes on images of
   iTerm2, links, the clipboard and 24-bit color.
+- An image of iTerm2 gets through ConPTY, but not always to the right place. In Git Bash, red
+  drew one at the right edge, and the screen scrolled (seen once, on 2026-12-25). Probably
+  ConPTY passes the image on at once, and moves the cursor later. A program that uses the
+  whole screen shouldn't rely on it there.
 - The replies can cross an ssh connection, so this counts on every system.
 - A console that is a window has a font with a width, and ConPTY has one without. This
   tells the two meanings of `1;0` apart, but only on Windows itself.
@@ -544,6 +548,10 @@ So DA1 can't be the end there, and its list isn't the terminal's. It shows who s
   output leads to it.
 - Replies and keys come as key events (`ReadConsoleInputW`). Reading text would block when
   only the mouse has moved. What isn't a key, such as a new window size, is put back.
+- Keys that were pressed before detty asks are still in the queue as keys, and not as
+  sequences. detty translates them into what a terminal would send (`system/keys.rs`): an
+  arrow into `ESC [ A`, Alt with x into `ESC x`. The console marks text that is already
+  translated with the key code 0. Each key counts as a read of its own.
 - `TERM` is missing on Windows, which doesn't mean "dumb" there. Whether the console takes
   `ENABLE_VIRTUAL_TERMINAL_PROCESSING` decides.
 
