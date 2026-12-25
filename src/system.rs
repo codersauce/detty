@@ -64,6 +64,7 @@ pub struct TcpConnection {
 
 /// Why a command gave no answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CommandError {
     /// There is no such program.
     NotFound,

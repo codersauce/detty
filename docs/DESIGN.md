@@ -355,8 +355,19 @@ answers. Not in time isn't news: then the old report stays.
 
 It costs as much as the first time, about 80 ms in Rex, nearly all of it for starting
 `rex`. Comparing the list of clients first would need the same call. So an event loop
-calls it from a thread. The new report doesn't have the terminal's answers, because
-another terminal may be looking now.
+calls it from a thread.
+
+**The terminal's answers move on to the new report** if they are still true: the report
+keeps the replies, and the new one weighs them again with what it found itself.
+
+| Nearest layer | Kept |
+|---|---|
+| a terminal | everything: the program can't move to another one |
+| tmux | everything but the size of a cell, which depends on who is attached |
+| another multiplexer | nothing: it can hand on the answer of whoever was attached |
+
+So a program can ask the terminal about a quick report, before it draws, and get the full
+report from `detect_again` in a thread. A round that broke off doesn't replace a full one.
 
 detty installs no signal handlers and starts no threads of its own. The program calls
 it when it gains focus, is resized or resumes, and with a slow timer if it cares

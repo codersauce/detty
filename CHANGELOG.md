@@ -14,11 +14,17 @@ version can change the interface.
 - `Question::WindowSize`, and `Reaction::Intercepted` for questions that something between
   the program and the terminal kept or answered itself.
 - 24-bit color is known for Windows Terminal, also from WSL.
+- `Asked::read_ends`: where a read ended in what was typed, which tells Esc and then a key
+  from Alt with that key.
+- `Report::nearest`: the multiplexer or terminal that gets what the program writes.
 - `Platform::Windows` and `FakeSystem::windows`.
 
 ### Changed
 
 - `System::user_id` returns an `Option`, because users on Windows have no number.
+- `Reaction` and `CommandError` can get more variants, so a `match` needs a `_` arm.
+- The report from `Detector::detect_again` keeps what the terminal answered, if that still
+  holds. Until now a program had to ask again.
 
 ### Fixed
 

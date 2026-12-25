@@ -86,6 +86,7 @@ impl Question {
 
 /// How the terminal reacted to a question.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Reaction {
     /// It answered, and yes, it can.
     Confirmed,
@@ -109,6 +110,10 @@ pub struct Asked {
     /// Everything that was read and isn't a reply: what the user typed, unchanged
     /// and in order, even if it ends in the middle of a sequence.
     pub typed: Vec<u8>,
+    /// Where a read ended in what was typed, as offsets. Esc and then `:` are two reads if
+    /// somebody pressed them one after the other, and one read if it was Alt with `:`.
+    /// With [`Probe`], the offsets also count the bytes that [`feed`](Probe::feed) gave back.
+    pub read_ends: Vec<usize>,
     /// Questions whose reply can still arrive, and would then look like typed text.
     /// Empty if the terminal answered to the end.
     pub outstanding: Vec<Question>,
@@ -143,12 +148,8 @@ impl Asked {
 /// ```
 #[derive(Debug)]
 pub struct Probe {
-    asked: Vec<Question>,
-    skipped: Option<&'static str>,
     scanner: Scanner,
-    replies: Vec<Reply>,
-    /// The console is a window itself, so nothing else can answer.
-    console_is_terminal: bool,
+    round: Round,
 }
 
 impl Probe {
@@ -156,41 +157,41 @@ impl Probe {
     /// show them as text isn't asked.
     #[must_use]
     pub fn new(report: &Report) -> Self {
-        let skipped = reason_to_skip(report);
-        Self {
-            asked: match skipped {
-                Some(_) => Vec::new(),
-                None => Question::ALL.to_vec(),
-            },
-            skipped,
-            scanner: Scanner::default(),
-            replies: Vec::new(),
-            console_is_terminal: false,
+        match reason_to_skip(report) {
+            Some(why) => Self::skipping(why),
+            None => Self::with(Round {
+                asked: Question::ALL.to_vec(),
+                ..Round::default()
+            }),
         }
     }
 
     /// A probe that asks nothing, with the reason.
     pub(crate) fn skipping(why: &'static str) -> Self {
-        Self {
-            asked: Vec::new(),
+        Self::with(Round {
             skipped: Some(why),
+            ..Round::default()
+        })
+    }
+
+    fn with(round: Round) -> Self {
+        Self {
             scanner: Scanner::default(),
-            replies: Vec::new(),
-            console_is_terminal: false,
+            round,
         }
     }
 
     /// Nothing is between this program and the terminal, whatever the replies look like.
     #[cfg(any(windows, test))]
     pub(crate) const fn console_is_terminal(&mut self) {
-        self.console_is_terminal = true;
+        self.round.console_is_terminal = true;
     }
 
     /// The bytes to write, once. Empty if this terminal shouldn't be asked.
     #[must_use]
     pub fn questions(&self) -> Vec<u8> {
-        self.asked
-            .iter()
+        let asked = self.round.asked.iter();
+        asked
             .flat_map(|question| question.bytes().into_bytes())
             .collect()
     }
@@ -198,12 +199,53 @@ impl Probe {
     /// Takes bytes that were read. Returns those that aren't replies, unchanged and
     /// in order. A sequence that could still become a reply is held back.
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
-        self.scanner.feed(bytes, &mut self.replies)
+        self.scanner.feed(bytes, &mut self.round.replies)
     }
 
     /// Whether the last reply is there, so that no other can follow.
     #[must_use]
     pub fn is_complete(&self) -> bool {
+        self.round.is_complete()
+    }
+
+    /// Ends the round and adds the answers to the report. The returned `typed`
+    /// has only the bytes that [`feed`](Self::feed) held back.
+    pub fn finish(mut self, report: &mut Report) -> Asked {
+        let mut asked = self.round.add_to(report);
+        asked.typed = self.scanner.finish();
+        asked.read_ends = self.scanner.read_ends();
+        report.keep(self.round);
+        asked
+    }
+}
+
+/// What was asked and what came back, as plain data. A report keeps it, because it can
+/// belong to a newer report, too.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Round {
+    asked: Vec<Question>,
+    skipped: Option<&'static str>,
+    replies: Vec<Reply>,
+    /// The console is a window itself, so nothing else can answer.
+    console_is_terminal: bool,
+}
+
+impl Round {
+    /// Whether the terminal has answered to the end.
+    pub(crate) fn is_answered(&self) -> bool {
+        !self.asked.is_empty() && self.is_complete()
+    }
+
+    /// Forgets the size of a cell. In a multiplexer it is that of whoever is attached.
+    pub(crate) fn without_cell(mut self) -> Self {
+        self.asked
+            .retain(|question| *question != Question::CellSize);
+        self.replies
+            .retain(|reply| !matches!(reply, Reply::CellSize { .. }));
+        self
+    }
+
+    fn is_complete(&self) -> bool {
         self.asked.is_empty()
             || match self.attributes() {
                 Some(_) if self.is_intercepted() => self.replies.contains(&Reply::WindowSize),
@@ -244,9 +286,8 @@ impl Probe {
             .map(|(_, reply)| reply)
     }
 
-    /// Ends the round and adds the answers to the report. The returned `typed`
-    /// has only the bytes that [`feed`](Self::feed) held back.
-    pub fn finish(mut self, report: &mut Report) -> Asked {
+    /// Adds the answers to a report, and tells how the terminal reacted.
+    pub(crate) fn add_to(&self, report: &mut Report) -> Asked {
         let complete = self.is_complete();
         let reactions: Vec<_> = self
             .asked
@@ -254,7 +295,8 @@ impl Probe {
             .map(|question| (*question, self.reaction(*question, complete)))
             .collect();
         let asked = Asked {
-            typed: self.scanner.finish(),
+            typed: Vec::new(),
+            read_ends: Vec::new(),
             outstanding: reactions
                 .iter()
                 .filter(|(_, reaction)| *reaction == Reaction::Outstanding)
@@ -263,7 +305,7 @@ impl Probe {
             failure: None,
             reactions,
         };
-        self.add_to(report, &asked);
+        self.weigh_in(report, &asked);
         asked
     }
 
@@ -308,7 +350,7 @@ impl Probe {
         }
     }
 
-    fn add_to(&self, report: &mut Report, asked: &Asked) {
+    fn weigh_in(&self, report: &mut Report, asked: &Asked) {
         let support = |question| match self.skipped {
             Some(why) => Fact::not_asked(why),
             None => support(asked.reaction(question)),
@@ -321,7 +363,7 @@ impl Probe {
             add_name(report, identity.name, identity.version);
         }
         quirks::add_to(report);
-        let nearest = report.nearest();
+        let nearest = report.nearest_name();
         let name = nearest.as_ref().map(|(name, _)| *name);
         let multiplexer = match name {
             Some(Name::Multiplexer(kind)) => Some(kind),

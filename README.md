@@ -65,7 +65,8 @@ println!("local: {local}, images: {images}, typed meanwhile: {:?}", asked.typed)
 ```
 
 - `detect_quickly` asks nobody and takes about a millisecond, for a quick start.
-- `detect_again` returns a new report if somebody came or left.
+- `detect_again` returns a new report if somebody came or left. It keeps what the terminal
+  answered, if that still holds.
 - `Probe` asks the terminal for programs that read their input themselves.
 - `system::FakeSystem` describes a machine for your tests.
 
