@@ -87,6 +87,8 @@ for herdr-core.
 | The same with `xterm-256color`, which Rex set there | Rex only after asking |
 | Apple Terminal 2.15 → ssh → the same virtual machine | no Rex |
 | Windows Terminal 1.18 → WSL2 with Ubuntu 26.04 and Microsoft's kernel | WSL, certain; local; files not shared |
+| The same with a kernel of our own, `6.18.33.2-custom`, and the code of `d3f0dec` | WSL, likely, by `WSL_DISTRO_NAME`; local; files not shared |
+| The same without `WSL_DISTRO_NAME` and `WSL_INTEROP` | a virtual machine; locality unknown; files not shared |
 
 **Two things were wrong:**
 
@@ -96,8 +98,10 @@ for herdr-core.
 - **LXTerminal, opened from a remote command channel,** inherited `SSH_CONNECTION`, and detty
   said remote (likely) for a window on the desktop.
 
-**Not covered:** WSL with a kernel that doesn't name Microsoft, which needs a change of the
-settings of the whole Windows computer. Nobody clicked on a link.
+The last row is a limit that is still there: with such a kernel, only the variables tell that
+it is WSL, so a program that doesn't get them, as with `sudo`, doesn't know it.
+
+**Not covered:** nobody clicked on a link.
 
 ## Terminals
 
@@ -145,7 +149,7 @@ tmux.
 | Debian 11 with Rust 1.88 | 2026-12-24 | every pull request, in a container |
 | WSL2 with Alpine 3.24 | 2026-12-24 | nightly, on GitHub's machines |
 | WSL2 with Ubuntu 26.04 | 2026-12-25 | the separate run |
-| WSL2 with a kernel that doesn't name Microsoft | **not tested** | |
+| WSL2 with a kernel that doesn't name Microsoft | 2026-12-25 | the VTE and Orca run, with Ubuntu 26.04 |
 | WSL1 | **not tested** | |
 | Kubernetes, Podman | **not tested** | |
 | Windows Server 2022 and 2025, x86-64, without WSL | 2026-12-25 | nightly; 2025 also every pull request |
