@@ -349,7 +349,7 @@ fn unknown_and_not_asked_differ_in_json() {
 /// Not "unknown": that would mean that detty has looked.
 #[test]
 fn windows_says_what_was_not_looked_at() {
-    let mut report = detect(FakeSystem::windows().variable("WT_SESSION", "1"));
+    let report = detect(FakeSystem::windows().variable("WT_SESSION", "1"));
     assert_eq!(report.host.platform, Platform::Windows);
     assert!(matches!(
         report.host.container.answer(),
@@ -370,13 +370,10 @@ fn windows_says_what_was_not_looked_at() {
         Answer::NotAsked { .. }
     ));
 
-    let probe = Probe::new(&report);
-    assert!(probe.questions().is_empty());
-    probe.finish(&mut report);
-    assert!(matches!(
-        report.capabilities.sixel.answer(),
-        Answer::NotAsked { why } if why.contains("Windows console")
-    ));
+    // TERM is missing there, which says nothing. A program can still set it to `dumb`.
+    assert!(!Probe::new(&report).questions().is_empty());
+    let dumb = detect(FakeSystem::windows().variable("TERM", "dumb"));
+    assert!(Probe::new(&dumb).questions().is_empty());
 }
 
 #[test]

@@ -8,14 +8,23 @@ version can change the interface.
 
 ### Added
 
-- detty compiles on Windows. It reads the variables, the window size and the host name
-  there. Parent processes, containers, virtual machines and the terminal itself are "not
-  asked" yet, each with its reason.
+- detty runs on Windows. It reads the variables, the window size and the host name, and
+  asks the terminal through the console. Parent processes, containers and virtual machines
+  are "not asked" yet, each with its reason.
+- `Question::WindowSize`, and `Reaction::Intercepted` for questions that something between
+  the program and the terminal kept or answered itself.
+- 24-bit color is known for Windows Terminal, also from WSL.
 - `Platform::Windows` and `FakeSystem::windows`.
 
 ### Changed
 
 - `System::user_id` returns an `Option`, because users on Windows have no number.
+
+### Fixed
+
+- The console of Windows (ConPTY) can answer in place of the terminal, also over ssh. Its
+  "no Sixel" counted as the terminal's, and the terminal's own replies, which come later,
+  looked like typed text.
 
 ## [0.1.0] - 2026-12-24
 

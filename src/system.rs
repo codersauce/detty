@@ -4,6 +4,7 @@
 use std::{net::SocketAddr, time::Duration};
 
 #[cfg(windows)]
+#[allow(unsafe_code)]
 mod console;
 mod fake;
 #[allow(unsafe_code)]
