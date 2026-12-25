@@ -11,7 +11,8 @@ use crate::{
     },
     identity::Name,
     report::{
-        Layer, Multiplexer, MultiplexerKind, Passthrough, Report, Screen, Support, TerminalKind,
+        CellSize, Layer, Multiplexer, MultiplexerKind, Passthrough, Report, Screen, Support,
+        TerminalKind,
     },
 };
 
@@ -77,6 +78,11 @@ fn hyperlinks(name: Name) -> Option<Support> {
 pub(crate) fn add_to(report: &mut Report) {
     let name = report.nearest().map(|(name, _)| name);
     let can = &mut report.capabilities;
+    if can.cell.value().is_some_and(|size| is_made_up(*size, name)) {
+        can.cell = made_up();
+        can.window
+            .change(|size| (size.pixel_width, size.pixel_height) = (0, 0));
+    }
     add(&mut can.iterm2_images, name.and_then(iterm2_images));
     // A multiplexer tells about links itself.
     if !matches!(name, Some(Name::Multiplexer(_))) {
@@ -104,6 +110,18 @@ pub(crate) fn passed_on(fact: Fact<Support>, screens: &Fact<Vec<Screen>>) -> Fac
         return Claims::new().decide("another multiplexer is in between");
     }
     fact
+}
+
+/// Whether this is the size that tmux uses when no terminal has told it one
+/// (`DEFAULT_XPIXEL` and `DEFAULT_YPIXEL` in its source).
+pub(crate) fn is_made_up(size: CellSize, name: Option<Name>) -> bool {
+    let is_tmux = matches!(name, Some(Name::Multiplexer(MultiplexerKind::Tmux)));
+    is_tmux && (size.width, size.height) == (16, 32)
+}
+
+/// The answer in that case.
+pub(crate) fn made_up() -> Fact<CellSize> {
+    Claims::new().decide("tmux says 16x32 pixels, which it uses when no terminal has told it")
 }
 
 /// Whether the terminal can tell the size of a cell in points, which are larger than

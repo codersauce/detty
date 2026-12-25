@@ -192,6 +192,15 @@ fn peer(login: Option<SshLogin>) -> Fact<Private<IpAddr>> {
     }
 }
 
+/// A multiplexer that nothing but its own answer to the terminal's questions tells of.
+pub(crate) fn unnamed_multiplexer() -> Multiplexer {
+    Multiplexer {
+        kind: Claims::new().decide("nothing names the multiplexer"),
+        version: Claims::new().decide(NO_VERSION),
+        passthrough: Fact::not_asked("it can't be asked from here"),
+    }
+}
+
 /// A multiplexer that isn't among the parents, but can be noticed.
 fn multiplexer_beyond<S: System>(
     viewpoint: &Viewpoint<'_, S>,

@@ -64,9 +64,9 @@ pub struct WindowSize {
     pub columns: u16,
     /// Height in cells.
     pub rows: u16,
-    /// Width in pixels; 0 if nobody told the kernel.
+    /// Width in pixels; 0 if nobody told the kernel, or if tmux made it up.
     pub pixel_width: u16,
-    /// Height in pixels; 0 if nobody told the kernel.
+    /// Height in pixels; 0 in the same cases.
     pub pixel_height: u16,
 }
 
