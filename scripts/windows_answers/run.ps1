@@ -6,7 +6,7 @@
 param(
     [Parameter(Mandatory)] [string] $Program,
     [Parameter(Mandatory)] [string] $Folder,
-    [int] $Seconds = 60
+    [int] $Seconds = 40
 )
 $ErrorActionPreference = 'Stop'
 if (-not $env:CI) { throw 'only for machines in CI' }
@@ -17,7 +17,8 @@ $Program = (Resolve-Path $Program).Path
 # The parts whose version decides who answers.
 $versions = @("Windows $((Get-CimInstance Win32_OperatingSystem).Version)")
 $versions += "conhost $((Get-Item $env:SystemRoot\System32\conhost.exe).VersionInfo.ProductVersion)"
-$terminal = Get-AppxPackage Microsoft.WindowsTerminal
+# This module can't be loaded everywhere.
+$terminal = try { Get-AppxPackage Microsoft.WindowsTerminal } catch { $null }
 $versions += "Windows Terminal $(if ($terminal) { $terminal.Version } else { 'is missing' })"
 $mintty = 'C:\Program Files\Git\usr\bin\mintty.exe'
 if (Test-Path $mintty) { $versions += "mintty $((& $mintty --version | Select-Object -First 1))" }
@@ -33,7 +34,10 @@ function Try-It([string] $name, [scriptblock] $start) {
         Start-Sleep -Milliseconds 500
     }
     if (Test-Path "$Folder/$name.txt") { Get-Content "$Folder/$name.txt" | Write-Host }
-    else { Write-Host "::warning::$name is not tested: no report" }
+    else {
+        Write-Host "::warning::$name is not tested: no report"
+        Get-Process | Where-Object MainWindowTitle | Format-Table Name, MainWindowTitle | Out-String | Write-Host
+    }
     if (Test-Path "$Folder/$name.log") {
         Write-Host "---- what the terminal got"
         Get-Content "$Folder/$name.log" | Write-Host
@@ -47,6 +51,17 @@ Try-It 'console-window' { Start-Process conhost.exe "$Program ask $Folder/consol
 Try-It 'windows-terminal' {
     if (-not $terminal) { throw 'it is not installed' }
     Start-Process wt.exe "-w new $Program ask $Folder/windows-terminal.txt"
+}
+# Many people have an older one. It brings its own ConPTY.
+foreach ($version in '1.21.10351.0', '1.22.12111.0') {
+    Try-It "windows-terminal-$version" {
+        $zip = Join-Path $env:RUNNER_TEMP "$version.zip"
+        $url = "https://github.com/microsoft/terminal/releases/download/v$version/Microsoft.WindowsTerminal_${version}_x64.zip"
+        Invoke-WebRequest $url -OutFile $zip
+        Expand-Archive $zip (Join-Path $env:RUNNER_TEMP $version)
+        $exe = Get-ChildItem (Join-Path $env:RUNNER_TEMP $version) -Recurse -Filter WindowsTerminal.exe
+        Start-Process $exe.FullName "-w new $Program ask $Folder/windows-terminal-$version.txt"
+    }
 }
 foreach ($pcon in 'enable_pcon', 'disable_pcon') {
     Try-It "mintty-$pcon" {

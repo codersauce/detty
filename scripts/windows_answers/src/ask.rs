@@ -22,7 +22,7 @@ use windows_sys::Win32::{
     },
 };
 
-use crate::{QUESTIONS, visible};
+use crate::{DRAWINGS, QUESTIONS, visible};
 
 const PATIENCE: Duration = Duration::from_millis(700);
 
@@ -219,6 +219,15 @@ fn ask(input: RawHandle, output: RawHandle, report: &mut String) {
     write(output, "<type>");
     let (typed, _, _) = read(input, Duration::from_millis(1500));
     _ = writeln!(report, "typed: \"{}\"", visible(&typed));
+    for (name, drawing) in DRAWINGS {
+        write(output, &format!("<{name}>"));
+        write(output, drawing);
+        // Long enough for ConPTY to draw what it has.
+        let (reply, ..) = read(input, Duration::from_millis(200));
+        if !reply.is_empty() {
+            _ = writeln!(report, "{name}: \"{}\"", visible(&reply));
+        }
+    }
     // SAFETY: both are open consoles.
     unsafe {
         SetConsoleMode(input, input_mode);

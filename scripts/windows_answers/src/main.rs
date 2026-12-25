@@ -53,6 +53,26 @@ const QUESTIONS: &[(&str, &str)] = &[
     ("background color", "\x1b]11;?\x1b\\"),
 ];
 
+/// What programs draw with. Only the log of `show` tells whether it reaches the terminal.
+#[cfg(windows)]
+const DRAWINGS: &[(&str, &str)] = &[
+    ("kitty image", "\x1b_Ga=T,f=24,s=1,v=1,i=1;AAAA\x1b\\"),
+    ("sixel image", "\x1bPq#0;2;0;0;0#0~~\x1b\\"),
+    (
+        "iterm2 image",
+        "\x1b]1337;File=inline=1;width=1;height=1:R0lGODlhAQABAAAAACwAAAAAAQABAAA=\x07",
+    ),
+    ("clipboard", "\x1b]52;c;eA==\x1b\\"),
+    (
+        "link",
+        "\x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\",
+    ),
+    ("24-bit color", "\x1b[38;2;12;34;56mcolor\x1b[m"),
+    ("curly underline", "\x1b[4:3mcurly\x1b[m"),
+    ("synchronized", "\x1b[?2026hsync\x1b[?2026l"),
+    ("keyboard on and off", "\x1b[>1u\x1b[<u"),
+];
+
 /// Text that shows control characters.
 #[cfg(windows)]
 fn visible(bytes: &[u8]) -> String {
