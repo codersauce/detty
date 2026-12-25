@@ -1,0 +1,41 @@
+{
+  "about": "WSL2 (Alpine 3.24) in Windows Terminal 1.23 on Windows Server 2025",
+  "recorded": "2026-12-24",
+  "system": "linux",
+  "variables": {
+    "TERM": "xterm-256color",
+    "WT_SESSION": "00000000-0000-4000-8000-000000000001",
+    "WT_PROFILE_ID": "{00000000-0000-4000-8000-000000000002}",
+    "WSLENV": "WT_SESSION:WT_PROFILE_ID:",
+    "WSL_INTEROP": "/run/WSL/50_interop"
+  },
+  "processes": [
+    [57, 51, "detty"],
+    [51, 50, "sh"],
+    [50, 49, "Relay(51)"],
+    [49, 1, "SessionLeader"],
+    [1, 0, "init(Alpine-3.2"]
+  ],
+  "files": {
+    "/proc/sys/kernel/osrelease": "6.18.58.1-microsoft-standard-WSL2\n"
+  },
+  "window": [110, 30, 0, 0],
+  "replies": "\u001b[6;20;10t\u001b[?2026;2$y\u001b[?61;4;6;7;14;21;22;23;24;28;32;42;52c",
+  "expected": {
+    "machine": "WSL (certain)",
+    "inside": [],
+    "screens": [
+      ["Windows Terminal (hint)"]
+    ],
+    "locality": "local (hint)",
+    "window": "110x30 cells, 0x0 pixels (certain)",
+    "cell": "10x20 (certain)",
+    "colors": "256 (hint)",
+    "sixel": "yes (certain)",
+    "clipboard": "yes (certain)",
+    "hyperlinks": "yes (likely)",
+    "synchronized_output": "yes (certain)",
+    "kitty_graphics": "no (likely)",
+    "kitty_keyboard": "no (likely)"
+  }
+}

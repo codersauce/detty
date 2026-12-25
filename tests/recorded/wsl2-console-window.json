@@ -1,0 +1,33 @@
+{
+  "about": "WSL2 (Alpine 3.24) in the old console window of Windows Server 2025. Nothing names it.",
+  "recorded": "2026-12-24",
+  "system": "linux",
+  "variables": {
+    "TERM": "xterm-256color",
+    "WSLENV": "",
+    "WSL_INTEROP": "/run/WSL/138_interop"
+  },
+  "processes": [
+    [145, 139, "detty"],
+    [139, 138, "sh"],
+    [138, 137, "Relay(139)"],
+    [137, 1, "SessionLeader"],
+    [1, 0, "init(Alpine-3.2"]
+  ],
+  "files": {
+    "/proc/sys/kernel/osrelease": "6.18.58.1-microsoft-standard-WSL2\n"
+  },
+  "window": [120, 30, 0, 0],
+  "replies": "\u001b[?2026;0$y\u001b[?61;1;6;7;21;22;23;24;28;32;42c",
+  "expected": {
+    "machine": "WSL (certain)",
+    "inside": [],
+    "screens": [
+      ["unknown"]
+    ],
+    "locality": "unknown",
+    "cell": "unknown",
+    "sixel": "no (likely)",
+    "synchronized_output": "no (certain)"
+  }
+}
