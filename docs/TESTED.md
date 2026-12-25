@@ -5,8 +5,9 @@ Every pull request runs the tests with described machines and
 [a workflow](../.github/workflows/terminals.yml) that opens real terminals, so its last
 run is newer than the date here. "By a person" is
 [the round below](#a-round-by-a-person), and "the separate run" is
-[the one on Windows 11](#a-separate-run-on-windows-11). **Not tested** means that detty may
-be right, but nobody has seen it.
+[the one on Windows 11](#a-separate-run-on-windows-11). "The VTE and Orca run" is
+[the last one](#a-run-for-vte-orca-rex-and-herdr-core). **Not tested** means that detty may be
+right, but nobody has seen it.
 
 If you have one of the untested ones,
 [a report](https://github.com/codersauce/detty/issues/new?template=wrong-detection.yml)
@@ -70,6 +71,34 @@ the input.
 - WSL1.
 - Arrow keys other than one, and whether an image is really drawn.
 
+## A run for VTE, Orca, Rex and herdr-core
+
+On 2026-12-25, what is new since 0.2.0 was tried in real programs, and herdr-core for the first
+time. The code was that of `9d7dd28` for VTE and Orca, `4286aa5` for Rex and WSL, and `d3f0dec`
+for herdr-core.
+
+| Path | detty says |
+|---|---|
+| LXTerminal 0.4.0 on Ubuntu 24.04.5, with VTE 0.76.0 | VTE terminal 7600; links and locality unknown |
+| GNOME Terminal 3.52.0 → ssh → Ubuntu 24.04.5 in a virtual machine | VTE terminal 7600, because its own name doesn't cross ssh; remote |
+| Orca 1.4.323 on Ubuntu 24.04.5 | Orca 1.4.323; links; locality unknown |
+| The same, in tmux 3.4 without settings | no links, because tmux doesn't pass them on; with its `hyperlinks` feature turned on, links |
+| Rex 1.0.3 snapshot 2524 on macOS 26.5 → `TERM=xterm-rex ssh` → a virtual machine with Ubuntu 24.04.5 | Rex, likely, without asking the terminal, and certain after asking; remote |
+| The same with `xterm-256color`, which Rex set there | Rex only after asking |
+| Apple Terminal 2.15 → ssh → the same virtual machine | no Rex |
+| Windows Terminal 1.18 → WSL2 with Ubuntu 26.04 and Microsoft's kernel | WSL, certain; local; files not shared |
+
+**Two things were wrong:**
+
+- **herdr-core 0.1.23** (`hc`) wasn't recognised. detty said Ghostty 1.3.2-dev, certain, because
+  herdr-core is built with Ghostty's engine, and that answers. The locality was unknown, which is
+  right, with a local viewer, a remote one, both, and as a service of systemd.
+- **LXTerminal, opened from a remote command channel,** inherited `SSH_CONNECTION`, and detty
+  said remote (likely) for a window on the desktop.
+
+**Not covered:** WSL with a kernel that doesn't name Microsoft, which needs a change of the
+settings of the whole Windows computer. Nobody clicked on a link.
+
 ## Terminals
 
 Each one directly and in tmux on the same machine, except on Windows itself, which has no
@@ -88,6 +117,8 @@ tmux.
 | GNOME Terminal | Linux | 3.52.0 | 2026-12-24/25 | by a person |
 | kitty | Linux | 0.32.2 | 2026-12-24/25 | by a person |
 | xterm | Linux | 390 | 2026-12-24/25 | by a person |
+| LXTerminal, known as a VTE terminal | Linux | 0.4.0 | 2026-12-25 | the VTE and Orca run, without tmux |
+| Orca | Linux | 1.4.323 | 2026-12-25 | the VTE and Orca run |
 | Apple Terminal | macOS | 2.15 | 2026-12-24 | nightly |
 | Ghostty | macOS | 1.4.0 | 2026-12-25 | nightly |
 | Ghostty | macOS | 1.3.2 | 2026-12-24 | by hand |
@@ -102,7 +133,7 @@ tmux.
 | Windows Terminal | WSL2 | 1.23 | 2026-12-24 | nightly |
 | Old console window, without tmux | WSL2 | Windows Server 2025 | 2026-12-24 | nightly only |
 | kitty | macOS | | **not tested** | GitHub's Macs have no OpenGL 3.3 |
-| Contour, Hyper, JetBrains, Linux console, mlterm, Orca, Rio, st, Warp, Zed, other terminals built with VTE | | | **not tested** | |
+| Contour, Hyper, JetBrains, Linux console, mlterm, Rio, st, Warp, Zed, other terminals built with VTE | | | **not tested** | |
 
 ## Systems
 
@@ -114,6 +145,7 @@ tmux.
 | Debian 11 with Rust 1.88 | 2026-12-24 | every pull request, in a container |
 | WSL2 with Alpine 3.24 | 2026-12-24 | nightly, on GitHub's machines |
 | WSL2 with Ubuntu 26.04 | 2026-12-25 | the separate run |
+| WSL2 with a kernel that doesn't name Microsoft | **not tested** | |
 | WSL1 | **not tested** | |
 | Kubernetes, Podman | **not tested** | |
 | Windows Server 2022 and 2025, x86-64, without WSL | 2026-12-25 | nightly; 2025 also every pull request |
@@ -135,6 +167,7 @@ tmux.
 | Rex: its app here, and `ssh localhost` in it | 1.0.3 snapshot 2524 | 2026-12-24/25 | by a person |
 | Rex: a block on another machine | | **not tested** | |
 | herdr, on either side of ssh | 0.9.5 | 2026-12-24/25 | by a person |
+| herdr-core | 0.1.23 | 2026-12-25 | the VTE and Orca run; **not recognised** with the code of `d3f0dec` |
 | Zellij, on either side of ssh | 0.46.2 | 2026-12-24/25 | by a person |
 | GNU Screen, WezTerm's multiplexer, abduco, dtach | | **not tested** | |
 
@@ -146,6 +179,7 @@ tmux.
 | ssh to the same machine, and through a reverse tunnel | 2026-12-24/25 | by a person, on Ubuntu; without the tunnel also on macOS |
 | ssh to the same machine, with Windows' own ssh server | 2026-12-25 | nightly; detty can't say yet where the screen is |
 | ssh to a virtual machine with Ubuntu | 2026-12-24/25 | by a person |
+| ssh from macOS to a virtual machine with Ubuntu | 2026-12-25 | the VTE and Orca run, from Rex and Apple Terminal |
 | ssh from Windows to a virtual machine with Linux | 2026-12-25 | the separate run, from Windows Terminal, the old console and Git Bash |
 | ssh to Windows from another computer | **not tested** | |
 | ssh to or from another physical computer | **not tested** | |
@@ -161,6 +195,8 @@ tmux.
 | Windows Terminal → WSL2 → tmux | 2026-12-24 |
 | Rex on two devices at once | 2026-12-24 |
 | Rex → `ssh localhost` | 2026-12-24/25 |
+| Rex → ssh | 2026-12-25 |
+| Orca → tmux | 2026-12-25 |
 | GNOME Terminal → ssh → tmux | 2026-12-24/25 |
 | GNOME Terminal → tmux → ssh → tmux | 2026-12-24/25 |
 | Windows Terminal → ssh | 2026-12-25 |
