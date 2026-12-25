@@ -57,6 +57,7 @@ fn host(host: &Host, privacy: Privacy) -> Value {
         "platform": match host.platform {
             Platform::Linux => "linux",
             Platform::MacOs => "macos",
+            Platform::Windows => "windows",
             Platform::Other => "other",
         },
         "name": fact(&host.name, |name| privacy.show(name).into()),

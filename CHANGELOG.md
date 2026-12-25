@@ -4,6 +4,32 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/). Before 1.0, a new minor
 version can change the interface.
 
+## Unreleased
+
+### Added
+
+- detty runs on Windows. It reads the variables, the window size and the host name, and
+  asks the terminal through the console. Parent processes, containers and virtual machines
+  are "not asked" yet, each with its reason.
+- `Question::WindowSize`, and `Reaction::Intercepted` for questions that something between
+  the program and the terminal kept or answered itself.
+- 24-bit color is known for Windows Terminal, also from WSL.
+- `Report::nearest`: the multiplexer or terminal that gets what the program writes.
+- `Platform::Windows` and `FakeSystem::windows`.
+
+### Changed
+
+- `System::user_id` returns an `Option`, because users on Windows have no number.
+- `Reaction` and `CommandError` can get more variants, so a `match` needs a `_` arm.
+- The report from `Detector::detect_again` keeps what the terminal answered, if that still
+  holds. Until now a program had to ask again.
+
+### Fixed
+
+- The console of Windows (ConPTY) can answer in place of the terminal, also over ssh. Its
+  "no Sixel" counted as the terminal's, and the terminal's own replies, which come later,
+  looked like typed text.
+
 ## [0.1.0] - 2026-12-24
 
 The first version, for macOS and Linux.

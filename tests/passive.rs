@@ -2,10 +2,10 @@
 //! invented; the addresses come from the ranges reserved for documentation.
 
 use detty::{
-    Answer, Certainty, Colors, Detector, Layer, Locality, MultiplexerKind, Overall, Report, Screen,
-    Stance, TerminalKind, Transport, WindowSize,
+    Answer, Certainty, Colors, Detector, Layer, Locality, MultiplexerKind, Overall, Probe, Report,
+    Screen, Stance, TerminalKind, Transport, WindowSize,
     json::{self, Privacy},
-    system::FakeSystem,
+    system::{FakeSystem, Platform},
 };
 
 const REMOTE_LOGIN: &str = "192.0.2.7 50000 198.51.100.1 22";
@@ -344,4 +344,50 @@ fn unknown_and_not_asked_differ_in_json() {
         report["capabilities"]["kitty_graphics"]["answer"],
         "not asked"
     );
+}
+
+/// Not "unknown": that would mean that detty has looked.
+#[test]
+fn windows_says_what_was_not_looked_at() {
+    let report = detect(FakeSystem::windows().variable("WT_SESSION", "1"));
+    assert_eq!(report.host.platform, Platform::Windows);
+    assert!(matches!(
+        report.host.container.answer(),
+        Answer::NotAsked { .. }
+    ));
+    assert!(matches!(
+        report.host.machine.answer(),
+        Answer::NotAsked { .. }
+    ));
+    assert!(matches!(
+        report.locality.answer(),
+        Answer::NotAsked { why } if why.contains("parent processes")
+    ));
+    let screen = only_screen(&report);
+    assert_eq!(terminal(screen), Some(TerminalKind::WindowsTerminal));
+    assert!(matches!(
+        screen.shares_files.answer(),
+        Answer::NotAsked { .. }
+    ));
+
+    // TERM is missing there, which says nothing. A program can still set it to `dumb`.
+    assert!(!Probe::new(&report).questions().is_empty());
+    let dumb = detect(FakeSystem::windows().variable("TERM", "dumb"));
+    assert!(Probe::new(&dumb).questions().is_empty());
+}
+
+#[test]
+fn variables_count_on_windows_as_well() {
+    let login = FakeSystem::windows().variable("SSH_CONNECTION", REMOTE_LOGIN);
+    let report = detect(login);
+    assert_eq!(report.locality.value(), Some(&Overall::Remote));
+    assert_eq!(report.locality.certainty(), Some(Certainty::Likely));
+
+    let from_here = "192.0.2.7 50000 192.0.2.7 22";
+    let report = detect(FakeSystem::windows().variable("SSH_CONNECTION", from_here));
+    assert!(matches!(report.locality.answer(), Answer::Unknown { .. }));
+
+    let report = detect(FakeSystem::windows().variable("ZELLIJ", "0"));
+    let inside = report.inside.first().expect("a multiplexer");
+    assert_eq!(inside.kind.value(), Some(&MultiplexerKind::Zellij));
 }

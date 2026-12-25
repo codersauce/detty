@@ -30,7 +30,7 @@
     "locality": "local (hint)",
     "window": "110x30 cells, 0x0 pixels (certain)",
     "cell": "10x20 (certain)",
-    "colors": "256 (hint)",
+    "colors": "24-bit (likely)",
     "sixel": "yes (certain)",
     "clipboard": "yes (certain)",
     "hyperlinks": "yes (likely)",

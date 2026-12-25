@@ -10,9 +10,10 @@ use crate::{
         Claims, Fact, Source,
     },
     identity::Name,
+    probe::Question,
     report::{
-        CellSize, Layer, Multiplexer, MultiplexerKind, Passthrough, Report, Screen, Support,
-        TerminalKind,
+        CellSize, Colors, Layer, Multiplexer, MultiplexerKind, Passthrough, Report, Screen,
+        Support, TerminalKind,
     },
 };
 
@@ -76,7 +77,7 @@ fn hyperlinks(name: Name) -> Option<Support> {
 
 /// Adds what is known about the nearest terminal and can't be asked.
 pub(crate) fn add_to(report: &mut Report) {
-    let name = report.nearest().map(|(name, _)| name);
+    let name = report.nearest_name().map(|(name, _)| name);
     let can = &mut report.capabilities;
     if can.cell.value().is_some_and(|size| is_made_up(*size, name)) {
         can.cell = made_up();
@@ -87,6 +88,17 @@ pub(crate) fn add_to(report: &mut Report) {
     // A multiplexer tells about links itself.
     if !matches!(name, Some(Name::Multiplexer(_))) {
         add(&mut can.hyperlinks, name.and_then(hyperlinks));
+    }
+    // It doesn't say so in any variable, and doesn't know the question.
+    if name == Some(Name::Terminal(TerminalKind::WindowsTerminal))
+        && can.colors.value() != Some(&Colors::TrueColor)
+    {
+        can.colors.weigh(Fact::known(
+            Colors::TrueColor,
+            Likely,
+            Source::KnownTerminals,
+            "this kind of terminal is known for it",
+        ));
     }
 }
 
@@ -122,6 +134,24 @@ pub(crate) fn is_made_up(size: CellSize, name: Option<Name>) -> bool {
 /// The answer in that case.
 pub(crate) fn made_up() -> Fact<CellSize> {
     Claims::new().decide("tmux says 16x32 pixels, which it uses when no terminal has told it")
+}
+
+/// Whether this list of features (DA1) is that of the Windows console as it sits between
+/// programs and terminals (ConPTY). It answers for the terminal, and before it.
+///
+/// As a window of its own, it adds a 1 (132 columns). Windows Terminal since 1.22 lets the
+/// terminal answer, which adds a 4 (Sixel). Windows 10 says `1;0` in both cases.
+pub(crate) fn is_console_in_between(attributes: &[u16]) -> bool {
+    attributes.starts_with(&[61, 6, 7]) || attributes == [1, 0]
+}
+
+/// Whether that console lets the terminal answer. It drops the others, together with the
+/// images that they are about. Newer versions answer about synchronized output themselves.
+pub(crate) const fn passes_console(question: Question) -> bool {
+    matches!(
+        question,
+        Question::Name | Question::KittyKeyboard | Question::CellSize | Question::WindowSize
+    )
 }
 
 /// Whether the terminal can tell the size of a cell in points, which are larger than

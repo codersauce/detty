@@ -103,6 +103,9 @@ pub(crate) fn of_process<S: System>(
     if login.is_some_and(|login| login.same_address) {
         return claims.decide(FROM_HERE_OR_TUNNEL);
     }
+    if ancestry.end == End::NotAsked && claims.is_undecided() {
+        return Fact::not_asked(ancestry.end.describe());
+    }
     claims.decide(match ancestry.end {
         End::HiddenParent => "not all parents can be seen from here",
         _ => "nothing says where the terminal is",

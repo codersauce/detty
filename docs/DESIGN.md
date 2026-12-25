@@ -355,8 +355,19 @@ answers. Not in time isn't news: then the old report stays.
 
 It costs as much as the first time, about 80 ms in Rex, nearly all of it for starting
 `rex`. Comparing the list of clients first would need the same call. So an event loop
-calls it from a thread. The new report doesn't have the terminal's answers, because
-another terminal may be looking now.
+calls it from a thread.
+
+**The terminal's answers move on to the new report** if they are still true: the report
+keeps the replies, and the new one weighs them again with what it found itself.
+
+| Nearest layer | Kept |
+|---|---|
+| a terminal | everything: the program can't move to another one |
+| tmux | everything but the size of a cell, which depends on who is attached |
+| another multiplexer | nothing: it can hand on the answer of whoever was attached |
+
+So a program can ask the terminal about a quick report, before it draws, and get the full
+report from `detect_again` in a thread. A round that broke off doesn't replace a full one.
 
 detty installs no signal handlers and starts no threads of its own. The program calls
 it when it gains focus, is resized or resumes, and with a slow timer if it cares
@@ -455,16 +466,17 @@ entries for terminals and multiplexers (chafa), walking parent processes
 
 | Crate | Licence | Why |
 |---|---|---|
-| `libc` | MIT or Apache-2.0 | Process table on macOS, window size, terminal modes |
+| `libc`, not on Windows | MIT or Apache-2.0 | Process table on macOS, window size, terminal modes |
+| `windows-sys`, only on Windows | MIT or Apache-2.0 | Window size, host name, and the modes and keys of the console |
 | `serde_json` | MIT or Apache-2.0 | `--json`, and reading Rex's answers |
 
-Both are small and common. `unsafe` code stays in one module, `system`. The JSON
+All are common, and small with the few features that detty takes from `windows-sys`. `unsafe` code stays in one module, `system`. The JSON
 output is written by hand from the report, so renaming a Rust field can't change
 the format by accident. It carries a `schema` number and the version of detty.
 
 ## Left out of the first version
 
-- Windows. The types leave room for it.
+- Windows. See [the plan](#windows).
 - Asking Zellij, screen and herdr for clients: they don't offer it.
 - Names of hops before the last one.
 - utmp and systemd-logind as further signs of a login. The process tree already
@@ -473,6 +485,73 @@ the format by accident. It carries a `schema` number and the version of detty.
 - Drawing, encoding images, or choosing for the program. detty says what is
   possible.
 - `NO_COLOR` and `FORCE_COLOR`: they are wishes, not facts about the terminal.
+
+## Windows
+
+For 0.2.0, in two steps: first it compiles and is honest about what it doesn't know, then
+it asks the terminal through the console. What each method of `System` does:
+
+| Method | On Windows in 0.2.0 |
+|---|---|
+| `platform`, `variable`, `process_id` | as everywhere |
+| `read_file`, `read_link`, `path_exists` | as everywhere; nothing uses them there yet |
+| `run` | the same, but another thread reads, because a pipe has no time limit here. A program without a console doesn't show one for a moment |
+| `window_size` | `GetConsoleScreenBufferInfo` of the output, the error output, or the console of the input. No pixels: ConPTY can make up a font size |
+| `host_name` | `GetComputerNameExW` |
+| `user_id` | nothing. Users have a security identifier (SID), not a number |
+| `process`, `process_variable`, `process_arguments`, `own_processes` | nothing. The answers that need them say "not asked" |
+| `tcp_connections` | nothing, as above |
+| `kernel_reports_virtual_machine` | nothing. "Not asked", as for containers |
+
+So variables decide alone: `SSH_CONNECTION` means remote (likely), and without it the
+place of the screen is "not asked". `WT_SESSION` is a hint for Windows Terminal, but a
+program that is started from it in another window has the variable, too.
+
+**The user.** `user_id` is only used for tmux's folder, `tmux-1000`, so it has no meaning
+on Windows. When detty lists the processes of the user there, the comparison of SIDs
+belongs inside `own_processes`, and no new public type is needed.
+
+**The console sits between the program and the terminal** (ConPTY), also over Windows' own
+ssh server. A test program that is itself the terminal, once silent and once with marked
+answers, showed on 2026-12-25 who answers. It ran on GitHub's machines with Windows Server
+2022 and 2025 and Windows 11:
+
+| Question | Windows' own ConPTY |
+|---|---|
+| Name, Kitty keyboard, size of a cell, size of the window in pixels | the terminal answers |
+| Features (DA1) | **ConPTY answers itself, before the terminal's replies arrive** |
+| Synchronized output | ConPTY says "not recognized"; on Server 2022 the terminal answers |
+| Kitty images, placeholders, 24-bit color (XTGETTCAP) | dropped, nobody answers |
+
+So DA1 can't be the end there, and its list isn't the terminal's. It shows who spoke:
+
+| DA1 list | Who |
+|---|---|
+| starts with `61;6;7` | ConPTY, also that of Windows Terminal 1.21 |
+| `1;0` | Windows 10 and Server 2022, as ConPTY and as a window |
+| `61;1;6;…` | the old console as a window: it is the terminal |
+| `61;4;6;7;14;…` | Windows Terminal 1.22 and 1.23, for itself and in order |
+
+- After a list of ConPTY, the round ends with the size of the window in pixels, which is
+  asked last before DA1. A terminal that doesn't know it costs the whole limit.
+- ConPTY drops Kitty and Sixel images, so they are "no" behind it. It passes on images of
+  iTerm2, links, the clipboard and 24-bit color.
+- The replies can cross an ssh connection, so this counts on every system.
+- A console that is a window has a font with a width, and ConPTY has one without. This
+  tells the two meanings of `1;0` apart, but only on Windows itself.
+- **Git Bash without ConPTY** (`MSYS=disable_pcon`) gives pipes to a program, and a hidden
+  console that answers all by itself. So the console is only asked if the input or the
+  output leads to it.
+- Replies and keys come as key events (`ReadConsoleInputW`). Reading text would block when
+  only the mouse has moved. What isn't a key, such as a new window size, is put back.
+- `TERM` is missing on Windows, which doesn't mean "dumb" there. Whether the console takes
+  `ENABLE_VIRTUAL_TERMINAL_PROCESSING` decides.
+
+The program is in the branch `windows-answers`.
+
+**Not in 0.2.0:** parent processes, TCP connections, and Windows Terminal as the default
+terminal, where the shell isn't its child. A parent's ID can belong to a newer process, so
+the times when both started have to be compared.
 
 ## Order of work
 

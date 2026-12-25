@@ -6,6 +6,7 @@ use crate::{
     fact::{Answer, Fact},
     identity::Name,
     private::Private,
+    probe::Round,
     system::{Platform, WindowSize},
 };
 
@@ -26,35 +27,92 @@ pub struct Report {
     pub locality: Fact<Overall>,
     /// What this program can use here.
     pub capabilities: Capabilities,
-    /// Whether `TERM` is missing or `dumb`, so that nothing may be asked.
+    /// Whether `TERM` is missing or `dumb`, so that nothing may be asked. On Windows it is
+    /// normal that it is missing.
     pub(crate) dumb: bool,
     /// Who was looking, before the terminal added its own answers.
     pub(crate) found: Found,
+    /// What the terminal answered, for a newer report.
+    pub(crate) answers: Option<Round>,
 }
 
 impl Report {
     /// Who gets what this program writes, also at the other end of an ssh login, and
     /// its version.
-    pub(crate) fn nearest(&self) -> Option<(Name, Option<String>)> {
-        let of_multiplexer = |found: &Multiplexer| {
-            let kind = Name::Multiplexer(*found.kind.value()?);
-            Some((kind, found.version.value().cloned()))
-        };
-        if let Some(nearest) = self.inside.first() {
-            return of_multiplexer(nearest);
-        }
-        self.screens.value()?.iter().find_map(|screen| {
-            let mut path = screen.path.iter();
-            match path.find(|layer| !matches!(layer, Layer::Connection(_)))? {
-                Layer::Multiplexer(multiplexer) => of_multiplexer(multiplexer),
-                Layer::Terminal(terminal) => {
-                    let kind = Name::Terminal(*terminal.kind.value()?);
-                    Some((kind, terminal.version.value().cloned()))
-                }
-                Layer::Connection(_) => None,
-            }
-        })
+    pub(crate) fn nearest_name(&self) -> Option<(Name, Option<String>)> {
+        name_of(self.nearest()?)
     }
+
+    /// The layer that gets what this program writes, and that
+    /// [`capabilities`](Self::capabilities) are about: the innermost multiplexer, or
+    /// else the terminal. Connections don't count. `None` if it is unknown.
+    #[must_use]
+    pub fn nearest(&self) -> Option<Nearest<'_>> {
+        nearest(&self.inside, &self.screens)
+    }
+
+    /// Keeps what the terminal answered. A round that broke off doesn't replace one
+    /// that was answered to the end.
+    pub(crate) fn keep(&mut self, answers: Round) {
+        if answers.is_answered() || self.answers.is_none() {
+            self.answers = Some(answers);
+        }
+    }
+
+    /// Adds what the terminal answered for an older report, if it still holds.
+    pub(crate) fn take_answers_of(&mut self, older: &Self) {
+        let Some(answers) = &older.answers else {
+            return;
+        };
+        if self.found.nearest_kind() != older.found.nearest_kind() {
+            return;
+        }
+        let answers = match older.nearest() {
+            // tmux answers for itself, whoever is attached.
+            Some(Nearest::Multiplexer(found))
+                if found.kind.value() == Some(&MultiplexerKind::Tmux) =>
+            {
+                answers.clone().without_cell()
+            }
+            // The others can answer for the terminal that looked then.
+            Some(Nearest::Multiplexer(_)) => return,
+            _ => answers.clone(),
+        };
+        answers.add_to(self);
+        self.answers = Some(answers);
+    }
+}
+
+/// The layer that gets what a program writes. See [`Report::nearest`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Nearest<'a> {
+    /// A multiplexer. It decides what reaches the terminals around it.
+    Multiplexer(&'a Multiplexer),
+    /// The terminal itself.
+    Terminal(&'a Terminal),
+}
+
+/// All screens share the layer nearest to the program, so the first one that has it tells.
+fn nearest<'a>(inside: &'a [Multiplexer], screens: &'a Fact<Vec<Screen>>) -> Option<Nearest<'a>> {
+    if let Some(nearest) = inside.first() {
+        return Some(Nearest::Multiplexer(nearest));
+    }
+    let mut screens = screens.value()?.iter();
+    screens.find_map(|screen| {
+        screen.path.iter().find_map(|layer| match layer {
+            Layer::Multiplexer(multiplexer) => Some(Nearest::Multiplexer(multiplexer)),
+            Layer::Terminal(terminal) => Some(Nearest::Terminal(terminal)),
+            Layer::Connection(_) => None,
+        })
+    })
+}
+
+fn name_of(nearest: Nearest<'_>) -> Option<(Name, Option<String>)> {
+    let (name, version) = match nearest {
+        Nearest::Multiplexer(found) => (Name::Multiplexer(*found.kind.value()?), &found.version),
+        Nearest::Terminal(found) => (Name::Terminal(*found.kind.value()?), &found.version),
+    };
+    Some((name, version.value().cloned()))
 }
 
 /// What [`Detector::detect_again`](crate::Detector::detect_again) compares.
@@ -65,6 +123,10 @@ pub(crate) struct Found {
 }
 
 impl Found {
+    fn nearest_kind(&self) -> Option<Name> {
+        name_of(nearest(&self.inside, &self.screens)?).map(|(name, _)| name)
+    }
+
     /// Whether nobody came or left, whatever the order in the list.
     pub(crate) fn is_like(&self, other: &Self) -> bool {
         let same_screens = match (self.screens.value(), other.screens.value()) {

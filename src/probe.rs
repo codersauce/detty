@@ -40,13 +40,16 @@ pub enum Question {
     SynchronizedOutput,
     /// 24-bit color (XTGETTCAP).
     TrueColor,
+    /// The size of the window in pixels. Windows can answer DA1 before the terminal has
+    /// answered the rest, and then this is the last reply.
+    WindowSize,
     /// Its features (DA1). Asked last: every terminal answers it, so nothing comes
     /// after its reply. It also announces Sixel.
     Attributes,
 }
 
 impl Question {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Name,
         Self::KittyGraphics,
         Self::KittyPlaceholders,
@@ -54,6 +57,7 @@ impl Question {
         Self::CellSize,
         Self::SynchronizedOutput,
         Self::TrueColor,
+        Self::WindowSize,
         Self::Attributes,
     ];
 
@@ -74,6 +78,7 @@ impl Question {
             Self::TrueColor => TRUE_COLOR_NAMES
                 .map(|name| format!("\x1bP+q{name}\x1b\\"))
                 .concat(),
+            Self::WindowSize => "\x1b[14t".into(),
             Self::Attributes => "\x1b[c".into(),
         }
     }
@@ -81,6 +86,7 @@ impl Question {
 
 /// How the terminal reacted to a question.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Reaction {
     /// It answered, and yes, it can.
     Confirmed,
@@ -90,6 +96,9 @@ pub enum Reaction {
     Silent,
     /// The time was over. A reply can still arrive.
     Outstanding,
+    /// Something in between, such as ConPTY on Windows, kept the question or answered it
+    /// itself. The terminal may never have seen it.
+    Intercepted,
     /// It wasn't asked.
     NotAsked,
 }
@@ -135,10 +144,8 @@ impl Asked {
 /// ```
 #[derive(Debug)]
 pub struct Probe {
-    asked: Vec<Question>,
-    skipped: Option<&'static str>,
     scanner: Scanner,
-    replies: Vec<Reply>,
+    round: Round,
 }
 
 impl Probe {
@@ -146,33 +153,41 @@ impl Probe {
     /// show them as text isn't asked.
     #[must_use]
     pub fn new(report: &Report) -> Self {
-        let skipped = reason_to_skip(report);
-        Self {
-            asked: match skipped {
-                Some(_) => Vec::new(),
-                None => Question::ALL.to_vec(),
-            },
-            skipped,
-            scanner: Scanner::default(),
-            replies: Vec::new(),
+        match reason_to_skip(report) {
+            Some(why) => Self::skipping(why),
+            None => Self::with(Round {
+                asked: Question::ALL.to_vec(),
+                ..Round::default()
+            }),
         }
     }
 
     /// A probe that asks nothing, with the reason.
     pub(crate) fn skipping(why: &'static str) -> Self {
-        Self {
-            asked: Vec::new(),
+        Self::with(Round {
             skipped: Some(why),
+            ..Round::default()
+        })
+    }
+
+    fn with(round: Round) -> Self {
+        Self {
             scanner: Scanner::default(),
-            replies: Vec::new(),
+            round,
         }
+    }
+
+    /// Nothing is between this program and the terminal, whatever the replies look like.
+    #[cfg(any(windows, test))]
+    pub(crate) const fn console_is_terminal(&mut self) {
+        self.round.console_is_terminal = true;
     }
 
     /// The bytes to write, once. Empty if this terminal shouldn't be asked.
     #[must_use]
     pub fn questions(&self) -> Vec<u8> {
-        self.asked
-            .iter()
+        let asked = self.round.asked.iter();
+        asked
             .flat_map(|question| question.bytes().into_bytes())
             .collect()
     }
@@ -180,22 +195,94 @@ impl Probe {
     /// Takes bytes that were read. Returns those that aren't replies, unchanged and
     /// in order. A sequence that could still become a reply is held back.
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
-        self.scanner.feed(bytes, &mut self.replies)
+        self.scanner.feed(bytes, &mut self.round.replies)
     }
 
     /// Whether the last reply is there, so that no other can follow.
     #[must_use]
     pub fn is_complete(&self) -> bool {
-        self.asked.is_empty()
-            || self
-                .replies
-                .iter()
-                .any(|reply| matches!(reply, Reply::Attributes(_)))
+        self.round.is_complete()
     }
 
     /// Ends the round and adds the answers to the report. The returned `typed`
     /// has only the bytes that [`feed`](Self::feed) held back.
     pub fn finish(mut self, report: &mut Report) -> Asked {
+        let mut asked = self.round.add_to(report);
+        asked.typed = self.scanner.finish();
+        report.keep(self.round);
+        asked
+    }
+}
+
+/// What was asked and what came back, as plain data. A report keeps it, because it can
+/// belong to a newer report, too.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Round {
+    asked: Vec<Question>,
+    skipped: Option<&'static str>,
+    replies: Vec<Reply>,
+    /// The console is a window itself, so nothing else can answer.
+    console_is_terminal: bool,
+}
+
+impl Round {
+    /// Whether the terminal has answered to the end.
+    pub(crate) fn is_answered(&self) -> bool {
+        !self.asked.is_empty() && self.is_complete()
+    }
+
+    /// Forgets the size of a cell. In a multiplexer it is that of whoever is attached.
+    pub(crate) fn without_cell(mut self) -> Self {
+        self.asked
+            .retain(|question| *question != Question::CellSize);
+        self.replies
+            .retain(|reply| !matches!(reply, Reply::CellSize { .. }));
+        self
+    }
+
+    fn is_complete(&self) -> bool {
+        self.asked.is_empty()
+            || match self.attributes() {
+                Some(_) if self.is_intercepted() => self.replies.contains(&Reply::WindowSize),
+                attributes => attributes.is_some(),
+            }
+    }
+
+    fn attributes(&self) -> Option<&[u16]> {
+        self.replies.iter().find_map(|reply| match reply {
+            Reply::Attributes(list) => Some(list.as_slice()),
+            _ => None,
+        })
+    }
+
+    /// Whether the console of Windows has answered in place of the terminal (ConPTY).
+    fn is_intercepted(&self) -> bool {
+        !self.console_is_terminal && self.attributes().is_some_and(quirks::is_console_in_between)
+    }
+
+    /// The replies of the terminal, without those that the console gave before its own
+    /// list of features.
+    fn terminal_replies(&self) -> impl Iterator<Item = &Reply> {
+        let is_list = |reply: &Reply| matches!(reply, Reply::Attributes(_));
+        let end = if self.is_intercepted() {
+            self.replies.iter().position(is_list)
+        } else {
+            None
+        };
+        let is_from_console = move |(at, reply): (usize, &Reply)| {
+            end.is_some_and(|end| {
+                at == end || at < end && matches!(reply, Reply::SynchronizedOutput(_))
+            })
+        };
+        self.replies
+            .iter()
+            .enumerate()
+            .filter(move |reply| !is_from_console(*reply))
+            .map(|(_, reply)| reply)
+    }
+
+    /// Adds the answers to a report, and tells how the terminal reacted.
+    pub(crate) fn add_to(&self, report: &mut Report) -> Asked {
         let complete = self.is_complete();
         let reactions: Vec<_> = self
             .asked
@@ -203,7 +290,7 @@ impl Probe {
             .map(|question| (*question, self.reaction(*question, complete)))
             .collect();
         let asked = Asked {
-            typed: self.scanner.finish(),
+            typed: Vec::new(),
             outstanding: reactions
                 .iter()
                 .filter(|(_, reaction)| *reaction == Reaction::Outstanding)
@@ -212,7 +299,7 @@ impl Probe {
             failure: None,
             reactions,
         };
-        self.add_to(report, &asked);
+        self.weigh_in(report, &asked);
         asked
     }
 
@@ -228,11 +315,11 @@ impl Probe {
             return Reaction::Silent;
         }
         let answer = self
-            .replies
-            .iter()
+            .terminal_replies()
             .find_map(|reply| match (question, reply) {
                 (Question::Name, Reply::Name(_))
                 | (Question::KittyKeyboard, Reply::KittyKeyboard)
+                | (Question::WindowSize, Reply::WindowSize)
                 | (Question::Attributes, Reply::Attributes(_)) => Some(true),
                 (Question::TrueColor, Reply::TrueColor(known)) => Some(*known),
                 (Question::KittyPlaceholders, Reply::KittyPlaceholders(known)) => *known,
@@ -249,12 +336,15 @@ impl Probe {
         match answer {
             Some(true) => Reaction::Confirmed,
             Some(false) => Reaction::Refused,
+            None if self.is_intercepted() && !quirks::passes_console(question) => {
+                Reaction::Intercepted
+            }
             None if complete => Reaction::Silent,
             None => Reaction::Outstanding,
         }
     }
 
-    fn add_to(&self, report: &mut Report, asked: &Asked) {
+    fn weigh_in(&self, report: &mut Report, asked: &Asked) {
         let support = |question| match self.skipped {
             Some(why) => Fact::not_asked(why),
             None => support(asked.reaction(question)),
@@ -267,7 +357,7 @@ impl Probe {
             add_name(report, identity.name, identity.version);
         }
         quirks::add_to(report);
-        let nearest = report.nearest();
+        let nearest = report.nearest_name();
         let name = nearest.as_ref().map(|(name, _)| *name);
         let multiplexer = match name {
             Some(Name::Multiplexer(kind)) => Some(kind),
@@ -285,6 +375,8 @@ impl Probe {
                 // Newer versions of Konsole can do it, but don't know the question.
                 Reaction::Silent if self.skipped.is_none() => Claims::new()
                     .decide("it didn't answer, and some terminals can do it but don't tell"),
+                Reaction::Intercepted => Claims::new()
+                    .decide("the Windows console in between doesn't pass the question on"),
                 _ => support(Question::SynchronizedOutput),
             });
         let clipboard = match self.skipped {
@@ -322,7 +414,9 @@ impl Probe {
     fn clipboard(&self, multiplexer: Option<MultiplexerKind>) -> Fact<Support> {
         let lists_it =
             |reply: &Reply| matches!(reply, Reply::Attributes(list) if list.contains(&52));
-        if !self.is_complete() {
+        if self.is_intercepted() {
+            Claims::new().decide("the Windows console in between told its own features (DA1)")
+        } else if !self.is_complete() {
             support(Reaction::Outstanding)
         } else if !self.replies.iter().any(lists_it) {
             Claims::new().decide("its features (DA1) don't tell")
@@ -339,11 +433,8 @@ impl Probe {
     }
 
     fn sixel(&self, multiplexer: Option<MultiplexerKind>) -> Fact<Support> {
-        let attributes = self.replies.iter().find_map(|reply| match reply {
-            Reply::Attributes(attributes) => Some(attributes),
-            _ => None,
-        });
-        match attributes {
+        match self.attributes() {
+            Some(_) if self.is_intercepted() => support(Reaction::Intercepted),
             None => support(Reaction::Outstanding),
             // tmux says so whenever it was built with Sixel.
             Some(list) if list.contains(&4) && multiplexer.is_some() => Fact::known(
@@ -419,6 +510,12 @@ fn support(reaction: Reaction) -> Fact<Support> {
             "it was asked, and answered only the other questions",
         ),
         Reaction::Outstanding => Claims::new().not_in_time("the terminal didn't answer in time"),
+        Reaction::Intercepted => Fact::known(
+            Support::No,
+            Likely,
+            Source::KnownTerminals,
+            "the Windows console in between (ConPTY) doesn't pass this on",
+        ),
         Reaction::NotAsked => Fact::not_asked("the terminal wasn't asked"),
     }
 }

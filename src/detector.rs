@@ -14,7 +14,7 @@ use crate::{
     quirks,
     report::{Capabilities, CellSize, Found, Overall, Report},
     screens::{self, Explorer, Surroundings},
-    system::{RealSystem, System, WindowSize, tty::Tty},
+    system::{Platform, RealSystem, System, Tty, WindowSize},
     viewpoint::Viewpoint,
 };
 
@@ -143,13 +143,22 @@ impl<S: System> Detector<S> {
     ///
     /// Call it when the program gains focus, is resized or resumes. It costs as
     /// much as [`detect`](Self::detect), so an event loop should call it from
-    /// another thread. The new report doesn't have the terminal's answers yet: ask
-    /// again, with [`Probe`] if something else already reads the input.
+    /// another thread. `previous` can also come from
+    /// [`detect_quickly`](Self::detect_quickly).
+    ///
+    /// The new report keeps what the terminal answered, if the nearest layer is still
+    /// the same and the answers are its own. In tmux that is all but the size of a cell.
+    /// In other multiplexers an answer can come from the terminal that was attached
+    /// then, so nothing is kept: ask again, with [`Probe`] if something else already
+    /// reads the input.
     #[must_use]
     pub fn detect_again(&self, previous: &Report) -> Option<Report> {
-        let report = self.detect();
-        let is_news = !report.found.is_late() && !report.found.is_like(&previous.found);
-        is_news.then_some(report)
+        let mut report = self.detect();
+        if report.found.is_late() || report.found.is_like(&previous.found) {
+            return None;
+        }
+        report.take_answers_of(previous);
+        Some(report)
     }
 
     fn detect_within(&self, asking_limit: Option<Duration>) -> Report {
@@ -170,12 +179,14 @@ impl<S: System> Detector<S> {
             inside: found.inside.clone(),
             screens: found.screens.clone(),
             found,
+            answers: None,
             locality,
             capabilities,
-            dumb: self
-                .system
-                .variable("TERM")
-                .is_none_or(|term| term.is_empty() || term == "dumb"),
+            // Windows has no TERM. There, the console says whether it takes sequences.
+            dumb: match self.system.variable("TERM") {
+                Some(term) => term.is_empty() || term == "dumb",
+                None => self.system.platform() != Platform::Windows,
+            },
         };
         quirks::add_to(&mut report);
         report

@@ -3,14 +3,28 @@
 
 use std::{net::SocketAddr, time::Duration};
 
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod console;
 mod fake;
 #[allow(unsafe_code)]
 mod native;
+#[cfg(unix)]
 #[allow(unsafe_code)]
-pub(crate) mod tty;
+mod tty;
+#[cfg(unix)]
+#[allow(unsafe_code)]
+mod unix;
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod windows;
 
+#[cfg(windows)]
+pub(crate) use console::Tty;
 pub use fake::FakeSystem;
 pub use native::RealSystem;
+#[cfg(unix)]
+pub(crate) use tty::Tty;
 
 /// The operating system.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -20,6 +34,8 @@ pub enum Platform {
     Linux,
     /// macOS.
     MacOs,
+    /// Windows itself. A program in WSL runs on Linux.
+    Windows,
     /// Something detty doesn't know yet.
     Other,
 }
@@ -48,6 +64,7 @@ pub struct TcpConnection {
 
 /// Why a command gave no answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CommandError {
     /// There is no such program.
     NotFound,
@@ -96,8 +113,8 @@ pub trait System: sealed::Sealed {
     fn own_processes(&self) -> Vec<Process>;
     /// The open TCP connections of a process. Empty if they can't be read.
     fn tcp_connections(&self, id: u32) -> Vec<TcpConnection>;
-    /// The ID of the user that runs this program.
-    fn user_id(&self) -> u32;
+    /// The number of the user that runs this program. Windows has none.
+    fn user_id(&self) -> Option<u32>;
     /// Runs a program once for each list of arguments, all at the same time and
     /// without input. Returns what each run printed. What still runs when the time
     /// is over is stopped.

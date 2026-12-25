@@ -35,6 +35,8 @@ pub(super) enum Reply {
     KittyKeyboard,
     /// Height and width of a cell in pixels.
     CellSize { width: u16, height: u16 },
+    /// The window has a size in pixels. Only that it came matters.
+    WindowSize,
     /// The state of mode 2026, as in DECRPM.
     SynchronizedOutput(u16),
     /// Whether the terminal has a capability for 24-bit color (XTGETTCAP).
@@ -159,6 +161,7 @@ fn reply_with_numbers(parameters: &str, last: u8) -> Option<Reply> {
         },
         b't' => match list(parameters)?[..] {
             [6, height, width] => Some(Reply::CellSize { width, height }),
+            [4, _, _] => Some(Reply::WindowSize),
             _ => None,
         },
         _ => None,
