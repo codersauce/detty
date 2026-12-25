@@ -77,6 +77,9 @@ pub(crate) fn multiplexers_from_term(viewpoint: &Viewpoint<'_, impl System>) -> 
         certainty,
         observation: observation.into(),
     };
+    if term == "xterm-rex" {
+        return vec![marker(Mux::Rex, Likely, "TERM is made for Rex")];
+    }
     match first_part(&term) {
         "tmux" => vec![marker(Mux::Tmux, Likely, "TERM is made for tmux")],
         // tmux used this name for years.

@@ -41,21 +41,43 @@ pub(crate) fn detect(system: &impl System) -> Host {
             )
         },
     );
-    let wsl = is_wsl(system);
+    let wsl = wsl(system);
     Host {
         platform: system.platform(),
         name,
-        container: container(system, wsl),
-        machine: machine(system, wsl),
+        container: container(system, wsl.is_some()),
+        machine: wsl.unwrap_or_else(|| machine(system)),
     }
 }
 
-/// Microsoft's kernel names itself. A container inside WSL sees the same kernel.
-fn is_wsl(system: &impl System) -> bool {
-    system.platform() == Platform::Linux
-        && system
-            .read_file("/proc/sys/kernel/osrelease")
-            .is_some_and(|release| release.to_ascii_lowercase().contains("microsoft"))
+/// The answer if this is WSL. Microsoft's kernel names itself, and a container inside WSL
+/// sees the same kernel. A kernel that the user has built may not, but WSL still sets its
+/// variables.
+fn wsl(system: &impl System) -> Option<Fact<Machine>> {
+    if system.platform() != Platform::Linux {
+        return None;
+    }
+    let is_microsoft = system
+        .read_file("/proc/sys/kernel/osrelease")
+        .is_some_and(|release| release.to_ascii_lowercase().contains("microsoft"));
+    if is_microsoft {
+        return Some(Fact::known(
+            Machine::Wsl,
+            Certain,
+            Source::System,
+            "the kernel release names Microsoft",
+        ));
+    }
+    let is_set = |name: &&str| system.variable(name).is_some_and(|value| !value.is_empty());
+    let variable = ["WSL_DISTRO_NAME", "WSL_INTEROP"]
+        .into_iter()
+        .find(is_set)?;
+    Some(Fact::known(
+        Machine::Wsl,
+        Likely,
+        Source::Environment,
+        format!("{variable} is set"),
+    ))
 }
 
 fn container(system: &impl System, wsl: bool) -> Fact<Container> {
@@ -161,16 +183,9 @@ fn named_container(name: String) -> Container {
     }
 }
 
-fn machine(system: &impl System, wsl: bool) -> Fact<Machine> {
+/// What kind of machine this is, if it isn't WSL.
+fn machine(system: &impl System) -> Fact<Machine> {
     let mut claims = Claims::new();
-    if wsl {
-        return Fact::known(
-            Machine::Wsl,
-            Certain,
-            Source::System,
-            "the kernel release names Microsoft",
-        );
-    }
     if system.platform() == Platform::Windows {
         return claims.not_asked("detty doesn't look for virtual machines on Windows yet");
     }
@@ -305,7 +320,29 @@ mod tests {
             .link("/proc/self/ns/pid", OTHER_NAMESPACE);
         let host = detect(&system);
         assert_eq!(host.machine.value(), Some(&Machine::Wsl));
+        assert_eq!(host.machine.certainty(), Some(Certain));
         assert_eq!(host.container.value(), None);
+    }
+
+    #[test]
+    fn wsl_with_another_kernel_is_known_by_its_variables() {
+        let linux = || {
+            FakeSystem::linux()
+                .file("/proc/sys/kernel/osrelease", "6.12.1-custom\n")
+                .file("/proc/cpuinfo", "flags : fpu hypervisor\n")
+                .link("/proc/self/ns/pid", OTHER_NAMESPACE)
+        };
+        for name in ["WSL_DISTRO_NAME", "WSL_INTEROP"] {
+            let host = detect(&linux().variable(name, "example"));
+            assert_eq!(host.machine.value(), Some(&Machine::Wsl));
+            assert_eq!(host.machine.certainty(), Some(Likely));
+            assert_eq!(host.container.value(), None);
+        }
+        let empty = detect(&linux().variable("WSL_DISTRO_NAME", ""));
+        assert_eq!(empty.machine.value(), Some(&Machine::Virtual(None)));
+        // A program of Windows that is started from WSL can inherit them.
+        let windows = detect(&FakeSystem::windows().variable("WSL_DISTRO_NAME", "example"));
+        assert_eq!(windows.machine.value(), None);
     }
 
     #[test]

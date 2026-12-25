@@ -4,6 +4,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/). Before 1.0, a new minor
 version can change the interface.
 
+## [Unreleased]
+
+### Added
+
+- Rex at the other end of an ssh login is known by `TERM=xterm-rex`, without asking the
+  terminal.
+- WSL with a kernel that doesn't name Microsoft is known by `WSL_DISTRO_NAME` or
+  `WSL_INTEROP`. So detty knows there, too, that Windows uses different paths.
+
 ## [0.2.0] - 2026-12-25
 
 detty now runs on Windows, and doesn't take the Windows console for the terminal any more.

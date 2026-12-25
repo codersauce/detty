@@ -260,6 +260,41 @@ fn a_container_does_not_share_files() {
 }
 
 #[test]
+fn term_tells_about_rex_only_on_the_other_side_of_ssh() {
+    let rex = |system: FakeSystem| {
+        let report = detect(system.variable("TERM", "xterm-rex"));
+        only_screen(&report)
+            .path
+            .iter()
+            .find_map(|layer| match layer {
+                Layer::Multiplexer(found) => {
+                    Some((found.kind.value().copied()?, found.kind.certainty()?))
+                }
+                _ => None,
+            })
+    };
+    let login = FakeSystem::linux()
+        .parents(&["bash", "sshd"])
+        .variable("SSH_CONNECTION", REMOTE_LOGIN);
+    assert_eq!(rex(login), Some((MultiplexerKind::Rex, Certainty::Likely)));
+    // Another terminal that was started in Rex, with an old value.
+    assert_eq!(rex(FakeSystem::linux().parents(&["bash", "kitty"])), None);
+}
+
+#[test]
+fn wsl_with_another_kernel_does_not_share_files_with_windows() {
+    let report = detect(
+        FakeSystem::linux()
+            .parents(&["bash"])
+            .file("/proc/sys/kernel/osrelease", "6.12.1-custom\n")
+            .variable("WSL_DISTRO_NAME", "example")
+            .variable("WT_SESSION", "example"),
+    );
+    assert_eq!(report.locality.value(), Some(&Overall::Local));
+    assert_eq!(only_screen(&report).shares_files.value(), Some(&false));
+}
+
+#[test]
 fn a_leaked_terminal_variable_loses_against_the_parents() {
     let report = detect(
         FakeSystem::linux()
