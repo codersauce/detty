@@ -261,8 +261,15 @@ Rex time limit and stops above 32 sessions or 128 terminal blocks.
 
 herdr-core (`hc`) also hides behind another name: it is built with Ghostty's engine, so it
 answers `ghostty 1.3.2-dev` and sets `TERM_PROGRAM=ghostty`. Its process or `HC_TERMINAL_ID`
-tells, and then the answer doesn't name the terminal. At the other end of an ssh login
-neither can be seen, so there it still looks like Ghostty.
+tells, and then the answer doesn't name the terminal.
+
+At the other end of an ssh login neither can be seen, but the version in the answer is a hint.
+herdr-core takes it from
+[the source of the engine](https://github.com/herdrdev/herdr-core/blob/b7a5ad1/crates/ghostty-vt/build.rs),
+where it ends in `-dev`. Ghostty itself is a release without that, or
+[adds its commit](https://github.com/ghostty-org/ghostty/blob/main/src/build/Config.zig):
+`1.3.2-main+e3ebb1d1b`, or `1.3.2-dev+0000000` without git. If herdr-core ever uses the engine
+of a release, it looks like Ghostty again.
 
 **Cell size from a multiplexer** is only a hint. tmux uses 16x32 pixels when no terminal
 has told it a size ([source](https://github.com/tmux/tmux/blob/3.7c/window.c#L419)), and
