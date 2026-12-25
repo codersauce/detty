@@ -45,8 +45,16 @@ jobs:
           docker run --rm --init --volume "$PWD/target/debug/detty:/detty:ro" \
             --volume "$PWD/scripts/live_ssh.sh:/live.sh:ro" detty-ssh-test bash /live.sh
 
+  # GitHub is often short of Macs. Changes by the people in WARP_USERS run on a paid
+  # one from WarpBuild. All others, such as forks and bots, stay on GitHub's, and so does
+  # everybody if the variable is empty or missing.
   macos:
-    runs-on: macos-latest
+    runs-on: >-
+      ${{ (github.event.pull_request.head.repo.full_name == github.repository &&
+           contains(fromJSON(vars.WARP_USERS || '[]'), github.event.pull_request.user.login) ||
+           github.event_name == 'push' &&
+           contains(fromJSON(vars.WARP_USERS || '[]'), github.actor)) &&
+          'warp-macos-latest-arm64-6x' || 'macos-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
