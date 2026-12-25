@@ -54,6 +54,9 @@ Each one directly and in tmux on the same machine.
 | Ghostty | macOS | 1.3.2 | 2026-12-24 | by hand |
 | iTerm2 | macOS | 3.7.10 | 2026-12-24 | nightly |
 | WezTerm | macOS | 20240203 | 2026-12-24 | nightly |
+| Windows Terminal | Windows | 1.23, 1.25 | 2026-12-25 | nightly |
+| mintty (Git Bash) | Windows | 3.8.3 | 2026-12-25 | nightly, with and without ConPTY |
+| Old console window | Windows | Server 2022 and 2025, Windows 11 | 2026-12-25 | nightly; detty can't name it |
 | Windows Terminal | WSL2 | 1.23 | 2026-12-24 | nightly only |
 | Old console window, without tmux | WSL2 | Windows Server 2025 | 2026-12-24 | nightly only; detty can't name it |
 | kitty | macOS | | **not tested** | GitHub's Macs have no OpenGL 3.3 |
@@ -95,6 +98,7 @@ Each one directly and in tmux on the same machine.
 |---|---|---|
 | ssh to the same machine, and through a reverse tunnel | 2026-12-24 | by hand, in containers |
 | ssh to the same machine, and through a reverse tunnel | 2026-12-24/25 | by a person, on Ubuntu; without the tunnel also on macOS |
+| ssh to the same machine, with Windows' own ssh server | 2026-12-25 | nightly; detty can't say yet where the screen is |
 | ssh to a virtual machine with Ubuntu | 2026-12-24/25 | by a person |
 | ssh to or from another physical computer | **not tested** | |
 | mosh, Eternal Terminal, Codespaces, a terminal in the browser | **not tested** | |

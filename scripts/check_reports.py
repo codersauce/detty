@@ -56,7 +56,10 @@ EXPECTED = {
         "ssh-from-git-bash": (None, None, False, False, False, False),
     },
 }
-EXPECTED["windows-11-arm"] = EXPECTED["windows-2025"]
+# This one has a newer Windows Terminal, which knows Kitty's keyboard since 1.25.2733.
+EXPECTED["windows-11-arm"] = EXPECTED["windows-2025"] | {
+    "windows-terminal": ("Windows Terminal", None, False, True, True, True),
+}
 # These can't start on the machines in CI. They are listed, so that nobody takes them for
 # tested, but don't fail the run every night.
 CANT_START = {
