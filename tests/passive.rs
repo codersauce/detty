@@ -2,8 +2,8 @@
 //! invented; the addresses come from the ranges reserved for documentation.
 
 use detty::{
-    Answer, Certainty, Colors, Detector, Layer, Locality, MultiplexerKind, Overall, Probe, Report,
-    Screen, Stance, TerminalKind, Transport, WindowSize,
+    Answer, Certainty, Colors, Detector, Layer, Locality, MultiplexerKind, Nearest, Overall, Probe,
+    Report, Screen, Stance, Support, TerminalKind, Transport, WindowSize,
     json::{self, Privacy},
     system::{FakeSystem, Platform},
 };
@@ -48,6 +48,61 @@ fn a_terminal_on_this_machine_is_local() {
     assert_eq!(report.locality.value(), Some(&Overall::Local));
     assert_eq!(report.locality.certainty(), Some(Certainty::Certain));
     assert_eq!(screen.shares_files.value(), Some(&true));
+}
+
+#[test]
+fn vte_is_the_answer_only_if_nothing_names_the_terminal() {
+    let kind_and_version = |system: FakeSystem| {
+        let report = detect(system.variable("VTE_VERSION", "7600"));
+        let screen = only_screen(&report);
+        let Some(Layer::Terminal(found)) = screen.path.last() else {
+            panic!("the path must end at a terminal");
+        };
+        (terminal(screen), found.version.value().cloned())
+    };
+    let linux = |parent| FakeSystem::linux().parents(&["bash", parent]);
+    assert_eq!(
+        kind_and_version(linux("some-new-terminal")),
+        (Some(TerminalKind::Vte), Some("7600".into()))
+    );
+    for (system, expected) in [
+        (
+            linux("gnome-terminal-server"),
+            Some(TerminalKind::GnomeTerminal),
+        ),
+        (
+            linux("some-new-terminal").variable("GNOME_TERMINAL_SCREEN", "/org/example"),
+            Some(TerminalKind::GnomeTerminal),
+        ),
+        // Started from a VTE terminal, so the variable is inherited.
+        (linux("kitty"), Some(TerminalKind::Kitty)),
+        (
+            linux("some-new-terminal").variable("TERM_PROGRAM", "WezTerm"),
+            Some(TerminalKind::WezTerm),
+        ),
+    ] {
+        assert_eq!(kind_and_version(system), (expected, None));
+    }
+}
+
+#[test]
+fn orca_is_known_by_its_variable_but_not_where_its_screen_is() {
+    let report = detect(
+        FakeSystem::mac()
+            // Its sessions can be shown elsewhere, and a screen reader has the same name.
+            .parents(&["zsh", "Orca"])
+            .variable("TERM", "xterm-256color")
+            .variable("TERM_PROGRAM", "Orca")
+            .variable("TERM_PROGRAM_VERSION", "1.4.0"),
+    );
+    let screen = only_screen(&report);
+    assert_eq!(terminal(screen), Some(TerminalKind::Orca));
+    let Some(Layer::Terminal(orca)) = screen.path.last() else {
+        panic!("the path must end at a terminal");
+    };
+    assert_eq!(orca.version.value().map(String::as_str), Some("1.4.0"));
+    assert_eq!(report.capabilities.hyperlinks.value(), Some(&Support::Yes));
+    assert!(is_open(&report));
 }
 
 #[test]
@@ -279,6 +334,28 @@ fn term_tells_about_rex_only_on_the_other_side_of_ssh() {
     assert_eq!(rex(login), Some((MultiplexerKind::Rex, Certainty::Likely)));
     // Another terminal that was started in Rex, with an old value.
     assert_eq!(rex(FakeSystem::linux().parents(&["bash", "kitty"])), None);
+}
+
+#[test]
+fn an_inherited_vte_version_does_not_hide_rex_over_ssh() {
+    let report = detect(
+        FakeSystem::linux()
+            .parents(&["bash", "sshd"])
+            .variable("SSH_CONNECTION", REMOTE_LOGIN)
+            .variable("TERM", "xterm-rex")
+            .variable("VTE_VERSION", "7600"),
+    );
+    let Some(Nearest::Multiplexer(nearest)) = report.nearest() else {
+        panic!("Rex gets what the program writes");
+    };
+    assert_eq!(nearest.kind.value(), Some(&MultiplexerKind::Rex));
+    assert_eq!(nearest.kind.certainty(), Some(Certainty::Likely));
+    // The variable can only be about what is behind Rex, and is no more than a hint.
+    let Some(Layer::Terminal(behind)) = only_screen(&report).path.last() else {
+        panic!("the path must end at a terminal");
+    };
+    assert_eq!(behind.kind.value(), Some(&TerminalKind::Vte));
+    assert_eq!(behind.kind.certainty(), Some(Certainty::Hint));
 }
 
 #[test]

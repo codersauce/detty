@@ -474,6 +474,9 @@ named! {
 
 named! {
     /// Which terminal.
+    ///
+    /// [`Vte`](Self::Vte) is an engine that many terminals are built with. It is the answer
+    /// only if nothing tells which of them this is.
     TerminalKind {
         Alacritty => "Alacritty",
         AppleTerminal => "Apple Terminal",
@@ -489,11 +492,13 @@ named! {
         LinuxConsole => "Linux console",
         Mintty => "mintty",
         Mlterm => "mlterm",
+        Orca => "Orca",
         Rex => "Rex app",
         Rio => "Rio",
         St => "st",
         Urxvt => "rxvt-unicode",
         VsCode => "VS Code",
+        Vte => "VTE terminal",
         Warp => "Warp",
         WezTerm => "WezTerm",
         WindowsConsole => "Windows console",

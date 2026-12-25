@@ -829,3 +829,24 @@ fn the_nearest_layer_is_the_multiplexer_or_else_the_terminal() {
     };
     assert_eq!(nearest.kind.value(), Some(&TerminalKind::Foot));
 }
+
+#[test]
+fn a_tmux_client_in_a_terminal_built_with_vte_keeps_the_exact_name() {
+    // tmux passes on what the terminal called itself, and VTE only names the engine.
+    for (parent, expected) in [
+        ("gnome-terminal-server", TerminalKind::GnomeTerminal),
+        ("some-new-terminal", TerminalKind::Vte),
+    ] {
+        let system =
+            in_tmux(&client(501, "VTE(7600)")).processes(501, &["tmux: client", "bash", parent]);
+        let report = Detector::with_system(system).detect();
+        let screens = report.screens.value().expect("known screens");
+        let Some(Layer::Terminal(terminal)) = screens[0].path.last() else {
+            panic!("the path must end at a terminal");
+        };
+        assert_eq!(terminal.kind.value(), Some(&expected));
+        let version = terminal.version.value().map(String::as_str);
+        let is_vte = expected == TerminalKind::Vte;
+        assert_eq!(version, is_vte.then_some("7600"));
+    }
+}

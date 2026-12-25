@@ -102,7 +102,7 @@ tmux.
 | Windows Terminal | WSL2 | 1.23 | 2026-12-24 | nightly |
 | Old console window, without tmux | WSL2 | Windows Server 2025 | 2026-12-24 | nightly only |
 | kitty | macOS | | **not tested** | GitHub's Macs have no OpenGL 3.3 |
-| Contour, Hyper, JetBrains, Linux console, mlterm, Rio, st, Warp, Zed | | | **not tested** | |
+| Contour, Hyper, JetBrains, Linux console, mlterm, Orca, Rio, st, Warp, Zed, other terminals built with VTE | | | **not tested** | |
 
 ## Systems
 

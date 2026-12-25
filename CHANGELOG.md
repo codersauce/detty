@@ -8,6 +8,11 @@ version can change the interface.
 
 ### Added
 
+- `TerminalKind::Vte`: a terminal that is built with VTE, if nothing tells which one. detty
+  knows it by `VTE_VERSION` and by its answer, also over ssh. GNOME Terminal and Xfce
+  Terminal keep their own names. The version is that of VTE, as a number: 7600 is 0.76.0.
+- `TerminalKind::Orca`, by `TERM_PROGRAM`, and that it shows links. Where its screen is stays
+  unknown, because Orca can show its sessions on another machine.
 - Rex at the other end of an ssh login is known by `TERM=xterm-rex`, without asking the
   terminal.
 - WSL with a kernel that doesn't name Microsoft is known by `WSL_DISTRO_NAME` or
