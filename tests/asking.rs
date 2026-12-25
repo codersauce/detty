@@ -530,6 +530,24 @@ fn hidden_rex_variables_use_the_pane_that_started_the_ssh_clients_login() {
     );
 }
 
+/// Rex 1.0.2 has no `--local`, and lists the blocks of other machines, too.
+#[test]
+fn an_older_rex_leads_to_the_hidden_block_as_well() {
+    let system = FakeSystem::mac()
+        .command(&["rex", "ls", "--local"], Err(CommandError::Failed))
+        .command(
+            &["rex", "block", "ls", "session:a"],
+            Ok(r#"{"blocks":[
+            {"block_id":"block:c","creator_name":"com.superlogical.terminal","host_id":"h2"},
+            {"block_id":"block:a","creator_name":"com.superlogical.terminal","host_id":"h1"}
+        ]}"#),
+        )
+        .command(&["rex", "block:c", "process"], Err(CommandError::Failed));
+    let report = detect(hidden_rex(system));
+    assert_eq!(report.locality.value(), Some(&Overall::Local));
+    assert_eq!(path(&screens(&report)[0]), ["ssh", "Rex", "Rex app"]);
+}
+
 #[test]
 fn recovering_a_local_block_does_not_make_its_viewers_local() {
     let clients = format!(r#"{{"clients":[{APP_ON_THIS_MAC},{APP_ON_A_TABLET}]}}"#);
