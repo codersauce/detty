@@ -4,6 +4,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/). Before 1.0, a new minor
 version can change the interface.
 
+## Unreleased
+
+### Fixed
+
+- `ssh localhost` inside Rex 1.0.2 or older was "unknown" when macOS hides Rex's variables,
+  because these versions list their blocks in another way.
+
 ## [0.1.0] - 2026-12-24
 
 The first version, for macOS and Linux.
