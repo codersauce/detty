@@ -265,6 +265,12 @@ impl Round {
         !self.console_is_terminal && self.attributes().is_some_and(quirks::is_console_in_between)
     }
 
+    /// Whether the old Windows console is the terminal. It doesn't tell its name.
+    fn is_console_window(&self) -> bool {
+        self.attributes()
+            .is_some_and(|list| self.console_is_terminal || quirks::is_console_window(list))
+    }
+
     /// The replies of the terminal, without those that the console gave before its own
     /// list of features.
     fn terminal_replies(&self) -> impl Iterator<Item = &Reply> {
@@ -361,6 +367,8 @@ impl Round {
         });
         if let Some(identity) = name {
             add_name(report, identity.name, identity.version);
+        } else if self.is_console_window() {
+            name_console(report);
         }
         quirks::add_to(report);
         let nearest = report.nearest_name();
@@ -568,6 +576,26 @@ fn add_name(report: &mut Report, name: Name, version: Option<String>) {
                     screen.path.insert(nearest, Layer::Multiplexer(found));
                 }
             }
+        }
+    });
+}
+
+/// Gives the terminal the name of the old Windows console, unless it has another one.
+fn name_console(report: &mut Report) {
+    if !report.inside.is_empty() {
+        return;
+    }
+    report.screens.change(|screens| {
+        if let [screen] = screens.as_mut_slice()
+            && let Some(Layer::Terminal(terminal)) = screen.path.last_mut()
+            && terminal.kind.value().is_none()
+        {
+            terminal.kind.weigh(Fact::known(
+                TerminalKind::WindowsConsole,
+                Likely,
+                Source::Terminal,
+                "only the old console of Windows answers like this",
+            ));
         }
     });
 }

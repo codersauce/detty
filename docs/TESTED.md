@@ -4,8 +4,9 @@ Every pull request runs the tests with described machines and
 [recorded reports](../tests/recorded). This page is about the real thing. "Nightly" is
 [a workflow](../.github/workflows/terminals.yml) that opens real terminals, so its last
 run is newer than the date here. "By a person" is
-[the round below](#a-round-by-a-person). **Not tested** means that detty may be right, but
-nobody has seen it.
+[the round below](#a-round-by-a-person), and "the separate run" is
+[the one on Windows 11](#a-separate-run-on-windows-11). **Not tested** means that detty may
+be right, but nobody has seen it.
 
 If you have one of the untested ones,
 [a report](https://github.com/codersauce/detty/issues/new?template=wrong-detection.yml)
@@ -14,8 +15,7 @@ helps, also when everything is right.
 ## A round by a person
 
 On 2026-12-24 and 25, a person went through 53 cases on macOS and Ubuntu. Windows and WSL
-weren't part of it: what this page says about WSL comes only from the nightly run on
-GitHub's machines.
+weren't part of it.
 
 | System | Shown by | How |
 |---|---|---|
@@ -29,12 +29,51 @@ changes only what detty does about Rex. With that commit, only this case and its
 were tried again: on a fresh Mac with two panes open and the ssh of macOS, detty said
 `ssh → Rex → Rex app` and `local`.
 
-All other results here are from before `77eb847`, too. The nightly ones have the code of
-`ce56dc6`.
+All other results of 2026-12-24 on this page are from before `77eb847`, too. The nightly ones
+of that day have the code of `ce56dc6`.
+
+## A separate run on Windows 11
+
+On 2026-12-25, [the ten steps for Windows](WINDOWS_ROUND.md) were run on a virtual desktop,
+not by a person at a computer, with the code of `ee49e9c`: 27 setups with 54 reports.
+**Steps 1 to 9 were right.** The slowest command took 2.05 seconds, and no reply was left in
+the input.
+
+| Part | Version |
+|---|---|
+| Windows 11 Pro, x86-64, a virtual desktop | build 26200.6584 |
+| Windows Terminal | 1.18.10301.0 and 1.25.3131.0 |
+| PowerShell | 5.1.26100.6584 |
+| Git for Windows, with mintty | 2.56.1.2, with 3.8.3 |
+| VS Code | 1.151.1 |
+| ssh of Windows, to a virtual machine with Linux | 9.5.5.1 |
+| WSL2 with Ubuntu 26.04 and tmux | 3.6 |
+| herdr and Zellij | 0.9.5 and 0.46.2 |
+
+- Windows Terminal 1.18 and 1.25 and the old console, each with PowerShell and `cmd`, and Git
+  Bash were also tried through ssh into Ubuntu, there directly and in tmux.
+- Windows Terminal 1.25 confirms Kitty's keyboard, also through WSL and ssh. 1.18 answers
+  neither that question nor the one about Sixel.
+- herdr and Zellij ran in WSL2, directly and after ssh, with Windows Terminal 1.25 only. Both
+  were recognised. Who is attached and the locality were "unknown", as expected. Zellij didn't
+  answer about Sixel in time.
+- The old console had no name yet with this code. The nightly run tests the name.
+- The program for Linux was built with `libc` 0.2.191, not with 0.2.192 as in `Cargo.lock`.
+
+**Not covered:**
+
+- Step 10, ssh into Windows from another computer. The nightly run only has ssh from the
+  same machine, where detty can't tell the locality.
+- A person at a computer: [the round for that](WINDOWS_ROUND.md) is still open.
+- A physical computer that somebody uses every day, a second physical computer, and a Mac at
+  the other end of ssh.
+- WSL1.
+- Arrow keys other than one, and whether an image is really drawn.
 
 ## Terminals
 
-Each one directly and in tmux on the same machine.
+Each one directly and in tmux on the same machine, except on Windows itself, which has no
+tmux.
 
 | Terminal | System | Version | Tested | How |
 |---|---|---|---|---|
@@ -56,11 +95,14 @@ Each one directly and in tmux on the same machine.
 | WezTerm | macOS | 20240203 | 2026-12-24 | nightly |
 | Windows Terminal | Windows | 1.23, 1.25 | 2026-12-25 | nightly |
 | mintty (Git Bash) | Windows | 3.8.3 | 2026-12-25 | nightly, with and without ConPTY |
-| Old console window | Windows | Server 2022 and 2025, Windows 11 | 2026-12-25 | nightly; detty can't name it |
-| Windows Terminal | WSL2 | 1.23 | 2026-12-24 | nightly only |
-| Old console window, without tmux | WSL2 | Windows Server 2025 | 2026-12-24 | nightly only; detty can't name it |
+| Windows Terminal | Windows | 1.18, 1.25 | 2026-12-25 | the separate run |
+| Windows Terminal | WSL2 | 1.25 | 2026-12-25 | the separate run |
+| VS Code | Windows | 1.151.1 | 2026-12-25 | the separate run |
+| Old console window | Windows | Server 2022 and 2025, Windows 11 | 2026-12-25 | nightly |
+| Windows Terminal | WSL2 | 1.23 | 2026-12-24 | nightly |
+| Old console window, without tmux | WSL2 | Windows Server 2025 | 2026-12-24 | nightly only |
 | kitty | macOS | | **not tested** | GitHub's Macs have no OpenGL 3.3 |
-| Contour, Hyper, JetBrains, Linux console, mlterm, Rio, st, VS Code, Warp, Zed | | | **not tested** | |
+| Contour, Hyper, JetBrains, Linux console, mlterm, Rio, st, Warp, Zed | | | **not tested** | |
 
 ## Systems
 
@@ -70,12 +112,14 @@ Each one directly and in tmux on the same machine.
 | Ubuntu, x86-64 | 2026-12-24/25 | every pull request; 24.04 by a person |
 | Alpine (musl) | 2026-12-24 | every pull request, in a container |
 | Debian 11 with Rust 1.88 | 2026-12-24 | every pull request, in a container |
-| WSL2 with Alpine 3.24 | 2026-12-24 | nightly only, on GitHub's machines |
+| WSL2 with Alpine 3.24 | 2026-12-24 | nightly, on GitHub's machines |
+| WSL2 with Ubuntu 26.04 | 2026-12-25 | the separate run |
 | WSL1 | **not tested** | |
 | Kubernetes, Podman | **not tested** | |
 | Windows Server 2022 and 2025, x86-64, without WSL | 2026-12-25 | nightly; 2025 also every pull request |
 | Windows 11, arm64, without WSL | 2026-12-25 | nightly |
-| Windows 11, a desktop that somebody uses | **not tested** | [a round](WINDOWS_ROUND.md) is ready for it |
+| Windows 11, x86-64, a virtual desktop | 2026-12-25 | the separate run |
+| Windows 11, a physical computer that somebody uses | **not tested** | [the round](WINDOWS_ROUND.md) is ready for it |
 
 ## Multiplexers
 
@@ -84,6 +128,8 @@ Each one directly and in tmux on the same machine.
 | tmux: one client | 3.5a, 3.7c, 3.8a | 2026-12-24 | nightly |
 | tmux: nobody attached, two clients, tmux in tmux | 3.7c | 2026-12-24 | by hand |
 | tmux: one client, tmux in tmux, detached and attached again | 3.4 | 2026-12-24/25 | by a person |
+| tmux in WSL2 | 3.6 | 2026-12-25 | the separate run |
+| herdr and Zellij in WSL2, directly and after ssh | 0.9.5, 0.46.2 | 2026-12-25 | the separate run |
 | tmux before 3.4 | | **not tested** | |
 | Rex: its app here, and on another device at the same time | 1.0.2-preview.2 | 2026-12-24 | by hand |
 | Rex: its app here, and `ssh localhost` in it | 1.0.3 snapshot 2524 | 2026-12-24/25 | by a person |
@@ -100,6 +146,8 @@ Each one directly and in tmux on the same machine.
 | ssh to the same machine, and through a reverse tunnel | 2026-12-24/25 | by a person, on Ubuntu; without the tunnel also on macOS |
 | ssh to the same machine, with Windows' own ssh server | 2026-12-25 | nightly; detty can't say yet where the screen is |
 | ssh to a virtual machine with Ubuntu | 2026-12-24/25 | by a person |
+| ssh from Windows to a virtual machine with Linux | 2026-12-25 | the separate run, from Windows Terminal, the old console and Git Bash |
+| ssh to Windows from another computer | **not tested** | |
 | ssh to or from another physical computer | **not tested** | |
 | mosh, Eternal Terminal, Codespaces, a terminal in the browser | **not tested** | |
 
@@ -115,7 +163,9 @@ Each one directly and in tmux on the same machine.
 | Rex → `ssh localhost` | 2026-12-24/25 |
 | GNOME Terminal → ssh → tmux | 2026-12-24/25 |
 | GNOME Terminal → tmux → ssh → tmux | 2026-12-24/25 |
+| Windows Terminal → ssh | 2026-12-25 |
+| Windows Terminal → ssh → tmux | 2026-12-25 |
+| Git Bash → ssh → tmux | 2026-12-25 |
 | Ghostty → ssh | **not tested** |
 | Ghostty → ssh → tmux | **not tested** |
-| Windows Terminal → ssh → tmux | **not tested** |
 | VS Code → ssh | **not tested** |

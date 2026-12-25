@@ -34,13 +34,13 @@ EXPECTED = {
     },
     "wsl": {
         "windows-terminal": ("Windows Terminal", "local", False, False, True, True),
-        "console": (None, None, False, False, False, False),
+        "console": ("Windows console", None, False, False, False, False),
     },
     # On Windows itself, detty doesn't look yet where the screen is. ConPTY keeps images
     # away from Git Bash, and its "no" about synchronized output isn't that of mintty.
     "windows-2025": {
         "windows-terminal": ("Windows Terminal", None, False, False, True, True),
-        "console": (None, None, False, False, False, False),
+        "console": ("Windows console", None, False, False, False, False),
         "git-bash": ("mintty", None, False, False, False, None),
         "git-bash-pipes": ("mintty", None, None, None, None, None),
         # The old console says nothing about the keyboard, and then detty waits in vain.
@@ -48,7 +48,7 @@ EXPECTED = {
         "ssh-from-git-bash": ("mintty", None, False, False, False, None),
     },
     "windows-2022": {
-        "console": (None, None, False, False, False, None),
+        "console": ("Windows console", None, False, False, False, None),
         # This ConPTY lets mintty say itself that it can't.
         "git-bash": ("mintty", None, False, False, False, False),
         "git-bash-pipes": ("mintty", None, None, None, None, None),
@@ -56,10 +56,10 @@ EXPECTED = {
         "ssh-from-git-bash": (None, None, False, False, False, False),
     },
 }
-# This one has a newer Windows Terminal, which knows Kitty's keyboard since 1.25.2733.
-EXPECTED["windows-11-arm"] = EXPECTED["windows-2025"] | {
-    "windows-terminal": ("Windows Terminal", None, False, True, True, True),
-}
+EXPECTED["windows-11-arm"] = EXPECTED["windows-2025"]
+# Windows Terminal knows Kitty's keyboard since this version. GitHub's machines have
+# different ones, and update them without a word.
+WITH_KITTY_KEYBOARD = (1, 25, 2733)
 # These can't start on the machines in CI. They are listed, so that nobody takes them for
 # tested, but don't fail the run every night.
 CANT_START = {
@@ -96,6 +96,14 @@ def check(system, folder, name, expected):
     return ("wrong", "; ".join(wrong)) if wrong else ("right", "")
 
 
+def for_version(name, version, expected):
+    """What is expected of this version."""
+    if name != "windows-terminal" or not version[:1].isdigit():
+        return expected
+    knows_it = tuple(map(int, version.split(".")[:3])) >= WITH_KITTY_KEYBOARD
+    return (*expected[:3], knows_it, *expected[4:])
+
+
 def main():
     system, folder = sys.argv[1], pathlib.Path(sys.argv[2])
     rows = []
@@ -103,7 +111,7 @@ def main():
         version = folder / f"{name}.version"
         version = version.read_text().strip() if version.exists() else "?"
         try:
-            result, why = check(system, folder, name, expected)
+            result, why = check(system, folder, name, for_version(name, version, expected))
         except (KeyError, TypeError, ValueError) as error:
             result, why = "wrong", f"a report that can't be used: {error!r}"
         rows.append((name, version, result, why))

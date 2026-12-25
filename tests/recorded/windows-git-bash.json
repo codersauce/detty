@@ -1,0 +1,30 @@
+{
+  "about": "Git Bash (mintty 3.8.3) on Windows Server 2025. ConPTY answers first, and then mintty.",
+  "recorded": "2026-12-25",
+  "system": "windows",
+  "variables": {
+    "TERM": "xterm-256color",
+    "TERM_PROGRAM": "mintty",
+    "TERM_PROGRAM_VERSION": "3.8.3"
+  },
+  "processes": [[7, 0, "detty"]],
+  "files": {},
+  "window": [100, 27, 0, 0],
+  "replies": "\u001b[?2026;0$y\u001b[?61;6;7;21;22;23;24;28;32;42c\u001bP>|mintty 3.8.3\u001b\\\u001b[6;14;7t\u001b[4;378;700t",
+  "expected": {
+    "machine": "not asked",
+    "inside": [],
+    "locality": "not asked",
+    "screens": [
+      [
+        "mintty (certain)"
+      ]
+    ],
+    "cell": "7x14 (certain)",
+    "iterm2_images": "yes (likely)",
+    "sixel": "no (likely)",
+    "kitty_graphics": "no (likely)",
+    "clipboard": "unknown",
+    "synchronized_output": "unknown"
+  }
+}

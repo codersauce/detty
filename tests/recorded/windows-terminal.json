@@ -1,0 +1,29 @@
+{
+  "about": "Windows Terminal 1.23 on Windows Server 2025. It answers for itself.",
+  "recorded": "2026-12-25",
+  "system": "windows",
+  "variables": {
+    "WT_SESSION": "00000000-0000-0000-0000-000000000001"
+  },
+  "processes": [[7, 0, "detty"]],
+  "files": {},
+  "window": [110, 30, 0, 0],
+  "replies": "\u001b[6;20;10t\u001b[?2026;2$y\u001b[4;600;1100t\u001b[?61;4;6;7;14;21;22;23;24;28;32;42;52c",
+  "expected": {
+    "machine": "not asked",
+    "inside": [],
+    "locality": "not asked",
+    "screens": [
+      [
+        "Windows Terminal (hint)"
+      ]
+    ],
+    "cell": "10x20 (certain)",
+    "colors": "24-bit (likely)",
+    "sixel": "yes (certain)",
+    "clipboard": "yes (certain)",
+    "synchronized_output": "yes (certain)",
+    "kitty_graphics": "no (likely)",
+    "kitty_keyboard": "no (likely)"
+  }
+}

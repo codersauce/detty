@@ -1,5 +1,5 @@
 {
-  "about": "WSL2 (Alpine 3.24) in the old console window of Windows Server 2025. Nothing names it.",
+  "about": "WSL2 (Alpine 3.24) in the old console window of Windows Server 2025. It doesn't tell its name.",
   "recorded": "2026-12-24",
   "system": "linux",
   "variables": {
@@ -23,7 +23,7 @@
     "machine": "WSL (certain)",
     "inside": [],
     "screens": [
-      ["unknown"]
+      ["Windows console (likely)"]
     ],
     "locality": "unknown",
     "cell": "unknown",

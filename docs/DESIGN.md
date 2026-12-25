@@ -529,7 +529,7 @@ So DA1 can't be the end there, and its list isn't the terminal's. It shows who s
 |---|---|
 | starts with `61;6;7` | ConPTY, also that of Windows Terminal 1.21 |
 | `1;0` | Windows 10 and Server 2022, as ConPTY and as a window |
-| `61;1;6;…` | the old console as a window: it is the terminal |
+| `61;1;6;…` | the old console as a window: it is the terminal, and this is how detty names it |
 | `61;4;6;7;14;…` | Windows Terminal 1.22 and 1.23, for itself and in order |
 
 - After a list of ConPTY, the round ends with the size of the window in pixels, which is
@@ -577,8 +577,6 @@ report (`detect_again`), the nearest layer (`Report::nearest`), the ends of read
   (`terminal.integrated.enableImages`), so the name isn't enough. The same addon draws
   Kitty, Sixel and iTerm2 images, so a "yes" to one of the first two tells about the
   third. To be tried live before.
-- The name of the old Windows console, a hint from its DA1 (`?61;1;6;…`, where only
-  the console window has the 1).
 - Filtering late replies after the limit. red reads its keys through crossterm, which
   doesn't hand out bytes, so a filter wouldn't help it.
 

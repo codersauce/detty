@@ -89,9 +89,13 @@ pub(crate) fn add_to(report: &mut Report) {
     if !matches!(name, Some(Name::Multiplexer(_))) {
         add(&mut can.hyperlinks, name.and_then(hyperlinks));
     }
-    // It doesn't say so in any variable, and doesn't know the question.
-    if name == Some(Name::Terminal(TerminalKind::WindowsTerminal))
-        && can.colors.value() != Some(&Colors::TrueColor)
+    // They don't say so in any variable, and don't know the question.
+    if matches!(
+        name,
+        Some(Name::Terminal(
+            TerminalKind::WindowsConsole | TerminalKind::WindowsTerminal
+        ))
+    ) && can.colors.value() != Some(&Colors::TrueColor)
     {
         can.colors.weigh(Fact::known(
             Colors::TrueColor,
@@ -143,6 +147,11 @@ pub(crate) fn made_up() -> Fact<CellSize> {
 /// terminal answer, which adds a 4 (Sixel). Windows 10 says `1;0` in both cases.
 pub(crate) fn is_console_in_between(attributes: &[u16]) -> bool {
     attributes.starts_with(&[61, 6, 7]) || attributes == [1, 0]
+}
+
+/// Whether this list of features is that of the Windows console as a window of its own.
+pub(crate) fn is_console_window(attributes: &[u16]) -> bool {
+    attributes.starts_with(&[61, 1, 6])
 }
 
 /// Whether that console lets the terminal answer. It drops the others, together with the

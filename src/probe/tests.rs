@@ -308,3 +308,25 @@ fn a_console_window_and_windows_terminal_answer_for_themselves() {
     probe.feed(b"\x1b[?1;0c");
     assert!(probe.is_complete());
 }
+
+#[test]
+fn the_old_windows_console_is_known_by_its_answers() {
+    let kind = |report: &Report| match report.nearest() {
+        Some(crate::Nearest::Terminal(terminal)) => terminal.kind.value().copied(),
+        _ => None,
+    };
+    let (console, _) = ask(&[b"\x1b[?61;1;6;7;21;22;23;24;28;32;42c"]);
+    assert_eq!(kind(&console), Some(TerminalKind::WindowsConsole));
+    // Windows 10 answers the same in between, so only the window itself tells.
+    let (unclear, _) = ask(&[b"\x1b[?1;0c"]);
+    assert_eq!(kind(&unclear), None);
+    let mut window = report();
+    let mut probe = Probe::new(&window);
+    probe.console_is_terminal();
+    probe.feed(b"\x1b[?1;0c");
+    probe.finish(&mut window);
+    assert_eq!(kind(&window), Some(TerminalKind::WindowsConsole));
+    // A name that the terminal tells itself counts more.
+    let (named, _) = ask(&[b"\x1bP>|foot(1.21.0)\x1b\\\x1b[?61;1;6c"]);
+    assert_eq!(kind(&named), Some(TerminalKind::Foot));
+}

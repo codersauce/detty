@@ -1,0 +1,25 @@
+{
+  "about": "The old console window of Windows Server 2025. It doesn't tell its name.",
+  "recorded": "2026-12-25",
+  "system": "windows",
+  "variables": {},
+  "processes": [[7, 0, "detty"]],
+  "files": {},
+  "window": [120, 30, 0, 0],
+  "replies": "\u001b[?2026;0$y\u001b[?61;1;6;7;21;22;23;24;28;32;42c",
+  "expected": {
+    "machine": "not asked",
+    "inside": [],
+    "locality": "not asked",
+    "screens": [
+      [
+        "Windows console (likely)"
+      ]
+    ],
+    "cell": "unknown",
+    "colors": "24-bit (likely)",
+    "sixel": "no (likely)",
+    "synchronized_output": "no (certain)",
+    "kitty_keyboard": "no (likely)"
+  }
+}

@@ -80,7 +80,7 @@ terminals on Linux, macOS and Windows (with WSL2) are opened every night.
 [What was tested](https://github.com/codersauce/detty/blob/main/docs/TESTED.md) has
 the versions and dates.
 
-**Not tested yet:** mosh, WSL1, Kubernetes, VS Code and GNU Screen, among others.
+**Not tested yet:** mosh, WSL1, Kubernetes and GNU Screen, among others.
 
 - What detty knows about terminals that can't be asked comes from their sources and
   documentation, not from trying them. Such answers are at most "likely".
