@@ -6,7 +6,7 @@ on:
     - cron: "23 4 * * *"
   workflow_dispatch:
   push:
-    branches: [nightly-terminals]
+    branches: [real-terminals]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
