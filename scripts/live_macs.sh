@@ -27,7 +27,8 @@ INSIDE
     echo "$file"
 }
 
-start_terminal() { open -a Terminal "$1"; }
+# Apps are named by their path: macOS can need a while to find new ones by their name.
+start_terminal() { open -a "$app" "$1"; }
 
 start_iterm2() {
     local profiles="$HOME/Library/Application Support/iTerm2/DynamicProfiles"
@@ -37,24 +38,25 @@ start_iterm2() {
 PROFILE
     defaults write com.googlecode.iterm2 "Default Bookmark Guid" detty
     defaults write com.googlecode.iterm2 SUEnableAutomaticChecks -bool false
-    open -a iTerm
+    open "$app"
 }
 
 start_ghostty() {
     mkdir -p "$HOME/.config/ghostty"
     printf 'command = %s\nauto-update = off\n' "$1" > "$HOME/.config/ghostty/config"
-    open -a Ghostty
+    open "$app"
 }
 
-start_kitty() { open -n -a kitty --args --config NONE "$1"; }
+start_kitty() { "$app/Contents/MacOS/kitty" --config NONE "$1"; }
 
-start_wezterm() { open -n -a WezTerm --args --config check_for_updates=false start -- "$1"; }
+start_wezterm() { open -n "$app" --args --config check_for_updates=false start -- "$1"; }
 
 for one in terminal:Utilities/Terminal iterm2:iTerm ghostty:Ghostty kitty:kitty wezterm:WezTerm; do
     name=${one%%:*} app=/Applications/${one#*:}.app
     [ "$name" = terminal ] && app=/System$app
     echo "== $name"
     defaults read "$app/Contents/Info" CFBundleShortVersionString > "$out/$name.version"
+    [ "$name" = wezterm ] && "$app/Contents/MacOS/wezterm" --version > "$out/$name.version"
     # Without the mark of a download, macOS doesn't ask before the first start.
     [ "$name" = terminal ] || xattr -dr com.apple.quarantine "$app"
     # In the background, because `open` can wait for a window that never comes.
@@ -63,7 +65,8 @@ for one in terminal:Utilities/Terminal iterm2:iTerm ghostty:Ghostty kitty:kitty 
     if [ ! -e "$out/$name.done" ]; then
         echo "no report"
         cat "$out/$name.log"
-        ps -axo pid,etime,comm | grep -i -e "$app" -e CoreServicesUIAgent | grep -v grep
+        find "$HOME/Library/Logs/DiagnosticReports" -iname "*$name*" -exec head -c 3000 {} +
+        ps -axo pid,etime,comm | grep -i -e "$app" | grep -v grep
         screencapture -x "$out/$name.png"
     fi
 done
