@@ -111,7 +111,8 @@ pub struct Asked {
     /// and in order, even if it ends in the middle of a sequence.
     pub typed: Vec<u8>,
     /// Where a read ended in what was typed, as offsets. Esc and then `:` are two reads if
-    /// somebody pressed them one after the other, and one read if it was Alt with `:`.
+    /// detty was already reading, and Alt with `:` is one. What was typed before that comes
+    /// in one read, except on Windows, which keeps the keys apart.
     /// With [`Probe`], the offsets also count the bytes that [`feed`](Probe::feed) gave back.
     pub read_ends: Vec<usize>,
     /// Questions whose reply can still arrive, and would then look like typed text.

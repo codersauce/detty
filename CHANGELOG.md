@@ -29,7 +29,7 @@ detty now runs on Windows, and doesn't take the Windows console for the terminal
   after an ssh login from another computer.
 - `Report::nearest`: the multiplexer or terminal that gets what the program writes.
 - `Asked::read_ends`: where a read ended in what was typed, which tells Esc and then a key
-  from Alt with that key.
+  from Alt with that key. Windows also keeps keys apart that were pressed before detty asked.
 - `TerminalKind::WindowsConsole`: the old console of Windows, which doesn't tell its name.
   detty knows it by its answers, also from WSL and over ssh.
 - 24-bit color is known for Windows Terminal and the old console, also from WSL.

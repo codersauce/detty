@@ -7,6 +7,8 @@ use std::{net::SocketAddr, time::Duration};
 #[allow(unsafe_code)]
 mod console;
 mod fake;
+#[cfg(any(windows, test))]
+mod keys;
 #[allow(unsafe_code)]
 mod native;
 #[cfg(unix)]
