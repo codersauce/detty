@@ -19,8 +19,9 @@ version can change the interface.
   unknown, because Orca can show its sessions on another machine.
 - Rex at the other end of an ssh login is known by `TERM=xterm-rex`, without asking the
   terminal.
-- WSL with a kernel that doesn't name Microsoft is known by `WSL_DISTRO_NAME` or
-  `WSL_INTEROP`. So detty knows there, too, that Windows uses different paths.
+- WSL with a kernel that doesn't name Microsoft is known by the folder `/run/WSL`, also with
+  `sudo`, or by `WSL_DISTRO_NAME` or `WSL_INTEROP`. So detty knows there, too, that Windows uses
+  different paths.
 
 ### Fixed
 

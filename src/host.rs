@@ -51,8 +51,8 @@ pub(crate) fn detect(system: &impl System) -> Host {
 }
 
 /// The answer if this is WSL. Microsoft's kernel names itself, and a container inside WSL
-/// sees the same kernel. A kernel that the user has built may not, but WSL still sets its
-/// variables.
+/// sees the same kernel. A kernel that the user has built may not, but WSL still makes its
+/// folder and sets its variables. `sudo` removes the variables.
 fn wsl(system: &impl System) -> Option<Fact<Machine>> {
     if system.platform() != Platform::Linux {
         return None;
@@ -66,6 +66,14 @@ fn wsl(system: &impl System) -> Option<Fact<Machine>> {
             Certain,
             Source::System,
             "the kernel release names Microsoft",
+        ));
+    }
+    if system.path_exists("/run/WSL") {
+        return Some(Fact::known(
+            Machine::Wsl,
+            Likely,
+            Source::System,
+            "/run/WSL exists",
         ));
     }
     let is_set = |name: &&str| system.variable(name).is_some_and(|value| !value.is_empty());
@@ -325,7 +333,7 @@ mod tests {
     }
 
     #[test]
-    fn wsl_with_another_kernel_is_known_by_its_variables() {
+    fn wsl_with_another_kernel_is_known_by_its_folder_and_variables() {
         let linux = || {
             FakeSystem::linux()
                 .file("/proc/sys/kernel/osrelease", "6.12.1-custom\n")
@@ -338,6 +346,11 @@ mod tests {
             assert_eq!(host.machine.certainty(), Some(Likely));
             assert_eq!(host.container.value(), None);
         }
+        // As with sudo, which removes them.
+        let folder = detect(&linux().file("/run/WSL", ""));
+        assert_eq!(folder.machine.value(), Some(&Machine::Wsl));
+        assert_eq!(folder.machine.certainty(), Some(Likely));
+        assert_eq!(folder.container.value(), None);
         let empty = detect(&linux().variable("WSL_DISTRO_NAME", ""));
         assert_eq!(empty.machine.value(), Some(&Machine::Virtual(None)));
         // A program of Windows that is started from WSL can inherit them.
