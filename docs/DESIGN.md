@@ -489,6 +489,25 @@ Each step is one pull request, and usable by itself.
 7. **Live tests on Linux** (built): tmux on private sockets, and ssh in a container,
    in CI.
 
+**What red found when it tried detty.** With detty it lost none of 59 keys that were typed
+while it asked; before, it lost 7 to 12. What it still lacks:
+
+- 0.1.1: a word in the documentation about slow connections. A reply after the limit
+  looks like typed text, and 100 ms is short for ssh. Also that `typed` is bytes, which
+  crossterm can't take back.
+- 0.1.1: the nearest terminal or multiplexer as a public method.
+- 0.1.1: iTerm2 images in VS Code. They are off by default there
+  (`terminal.integrated.enableImages`), so the name isn't enough. The same addon draws
+  Kitty, Sixel and iTerm2 images, so a "yes" to one of the first two tells about the
+  third. To be tried live before.
+- 0.1.1: the name of the old Windows console, a hint from its DA1 (`?61;1;6;…`, where only
+  the console window has the 1).
+- 0.2.0: carry the terminal's answers over to a newer report while the nearest layer is
+  the same. Now a program that asks tmux later has to keep two reports.
+- 0.2.0: go on filtering late replies after the limit.
+- 0.2.0: compile on Windows, first with "not asked" for everything that isn't built yet.
+  That is enough for a program to drop its own detection.
+
 CI tests Linux, macOS, Alpine (musl), and Debian 11 with the oldest supported Rust
 version, 1.88.
 
