@@ -1,6 +1,7 @@
 # A round on Windows 11, by a person
 
-[The first one](TESTED.md#windows-11) was on 2026-12-25.
+**Still open:** no person has done this yet. The steps were run once on a virtual desktop, on
+2026-12-25: see [what came out](TESTED.md#a-separate-run-on-windows-11).
 
 Ten steps, about 15 minutes. GitHub's machines already try detty in Windows Terminal, the
 old console, Git Bash and over ssh every night. This round is for what they can't show: a
