@@ -224,10 +224,7 @@ impl<'a, S: System> Explorer<'a, S> {
         if kind == MultiplexerKind::Tmux {
             tmux::ask(self.asker, viewpoint, server)
         } else {
-            let executable = server
-                .and_then(|server| viewpoint.system().process(server))
-                .and_then(|process| process.executable);
-            rex::ask(self.asker, viewpoint, executable)
+            rex::ask(self.asker, viewpoint, server)
         }
     }
 

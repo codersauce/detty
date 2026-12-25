@@ -479,6 +479,104 @@ fn ssh_from_a_rex_block_leads_to_the_rex_app() {
     assert_eq!(report.locality.value(), Some(&Overall::Local));
 }
 
+/// Stock macOS ssh (500), zsh (499), login (498), Rex (497).
+fn hidden_rex(system: FakeSystem) -> FakeSystem {
+    let system = login_from_here(system, &["zsh", "login", "rex"])
+        .command(
+            &["rex", "whoami"],
+            Ok(r#"{"pid":497,"endpoint":"unix:///run/rex.sock","host_id":"h1","principal":{"transport":"unix"}}"#),
+        )
+        .command(
+            &["rex", "session", "ls"],
+            Ok(r#"{"sessions":[{"session_id":"session:a"}]}"#),
+        )
+        .command(
+            &["rex", "block", "ls", "--local", "session:a"],
+            Ok(r#"{"blocks":[
+            {"block_id":"block:b","creator_name":"com.superlogical.terminal","host_id":"h1"},
+            {"block_id":"block:a","creator_name":"com.superlogical.terminal","host_id":"h1"}
+        ]}"#),
+        )
+        .command(
+            &["rex", "block:b", "process"],
+            Ok(r#"{"child":{"pid":123}}"#),
+        )
+        .command(
+            &["rex", "block:a", "process"],
+            Ok(r#"{"child":{"pid":498}}"#),
+        )
+        .command(
+            &["rex", "block:a", "inspect"],
+            Ok(r#"{"session_id":"s1","block":{"block_id":"block:a","host_id":"h1"}}"#),
+        );
+    with_rex(system)
+}
+
+#[test]
+fn hidden_rex_variables_use_the_pane_that_started_the_ssh_clients_login() {
+    let system = hidden_rex(FakeSystem::mac());
+    let calls = system.calls();
+    let detector = Detector::with_system(system);
+    assert!(detector.detect_quickly().locality.value().is_none());
+    assert!(calls.list().is_empty());
+    let report = detector.detect();
+    assert_eq!(report.locality.value(), Some(&Overall::Local));
+    assert_eq!(path(&screens(&report)[0]), ["ssh", "Rex", "Rex app"]);
+    assert!(
+        calls
+            .list()
+            .iter()
+            .all(|call| call.contains("--autostart=false"))
+    );
+}
+
+#[test]
+fn recovering_a_local_block_does_not_make_its_viewers_local() {
+    let clients = format!(r#"{{"clients":[{APP_ON_THIS_MAC},{APP_ON_A_TABLET}]}}"#);
+    let system = FakeSystem::mac().command(&["rex", "client", "ls"], Ok(&clients));
+    assert_eq!(
+        detect(hidden_rex(system)).locality.value(),
+        Some(&Overall::Mixed)
+    );
+}
+
+#[test]
+fn a_wrong_server_or_unproven_block_cannot_identify_rex_viewers() {
+    for (args, reply) in [
+        (
+            &["rex", "whoami"][..],
+            r#"{"pid":88,"endpoint":"unix:///run/rex.sock","host_id":"h1","principal":{"transport":"unix"}}"#,
+        ),
+        (
+            &["rex", "whoami"],
+            r#"{"pid":497,"endpoint":"unix:///run/rex.sock","host_id":"h1","principal":{"transport":"unix","path":["login-server"]}}"#,
+        ),
+        (&["rex", "block:b", "process"], r#"{"child":{"pid":498}}"#),
+        (&["rex", "block:b", "process"], r#"{}"#),
+        (&["rex", "block:a", "process"], r#"{"child":null}"#),
+        (
+            &["rex", "inspect"],
+            r#"{"session_id":"s1","block":{"block_id":"block:a","host_id":"elsewhere"}}"#,
+        ),
+    ] {
+        let system = FakeSystem::mac().command(args, Ok(reply));
+        let report = detect(hidden_rex(system));
+        assert!(
+            matches!(report.locality.answer(), Answer::Unknown { .. }),
+            "{reply}"
+        );
+    }
+}
+
+#[test]
+fn a_slow_block_search_stays_a_timeout() {
+    let system = FakeSystem::mac().command(&["rex", "process"], Err(CommandError::TimedOut));
+    assert!(matches!(
+        detect(hidden_rex(system)).locality.answer(),
+        Answer::NotInTime { .. }
+    ));
+}
+
 #[test]
 fn kitty_images_through_tmux_need_the_option_and_every_terminal() {
     let answer = |option: &str, clients: &str| {

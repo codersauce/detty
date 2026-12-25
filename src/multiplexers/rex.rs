@@ -46,18 +46,29 @@ pub(crate) enum Route {
 pub(crate) fn ask<S: System>(
     asker: &Asker<'_, S>,
     viewpoint: &Viewpoint<'_, S>,
-    executable: Option<String>,
+    ancestor: Option<u32>,
 ) -> Result<Session, Open> {
-    let variable = |name| {
-        viewpoint
-            .session_variable(name)
-            // A value that starts like an option must not become one.
-            .filter(|value| !value.starts_with('-'))
-            .ok_or_else(|| format!("{name} isn't set, so it isn't clear which block to ask about"))
-    };
-    let server = variable("REX_SERVER")?;
-    let block = variable("REX_BLOCK")?;
+    let executable = ancestor
+        .and_then(|pid| viewpoint.system().process(pid))
+        .and_then(|process| process.executable);
     let programs = programs(executable, "rex");
+    let server = viewpoint.session_variable("REX_SERVER");
+    let block = viewpoint.session_variable("REX_BLOCK");
+    let recovered = server.is_none() || block.is_none();
+    let (server, block) = match (server, block) {
+        (Some(server), Some(block)) => (server, block),
+        (server, hint) => {
+            let target = recover(asker, viewpoint, &programs, ancestor, server)?;
+            if hint.is_some_and(|hint| hint != target.1) {
+                return Err(NO_BLOCK.into());
+            }
+            target
+        }
+    };
+    // A value that starts like an option must not become one.
+    if server.starts_with('-') || block.starts_with('-') {
+        return Err(NO_BLOCK.into());
+    }
     let common = ["--autostart=false", "--server", &server];
     // `--json` belongs to the subcommand, so it can't come before it.
     let question = |command: &[&'static str]| [&common[..], command, &["--json"]].concat();
@@ -70,16 +81,132 @@ pub(crate) fn ask<S: System>(
         &question(&["client", "ls"]),
         &question(&["whoami"]),
     ];
-    let [block, clients, server] = asker
+    let [details, clients, server] = asker
         .run(Rex, &programs, &questions)
         .try_into()
         .map_err(|_| "Rex wasn't asked")?;
-    let parse = |output: String| {
-        serde_json::from_str::<Value>(&output).map_err(|_| Open::from("Rex's answer can't be read"))
-    };
-    // Without the last one, it is still known who is attached.
+    let details = parse(details?)?;
+    // With explicit session variables, a late server reply doesn't hide the clients.
     let server = server.and_then(parse);
-    read(&parse(block?)?, &parse(clients?)?, server.as_ref())
+    if recovered {
+        let identity = server.as_ref().map_err(Clone::clone)?;
+        let host = text(identity, "/host_id").ok_or(NO_BLOCK)?;
+        if !local_server(identity, ancestor.ok_or(NO_BLOCK)?)
+            || text(&details, "/block/host_id") != Some(host)
+            || text(&details, "/block/block_id") != Some(&block)
+        {
+            return Err(NO_BLOCK.into());
+        }
+    }
+    read(&details, &parse(clients?)?, server.as_ref())
+}
+
+const NO_BLOCK: &str = "Detty couldn't identify the Rex block";
+
+fn parse(output: String) -> Result<Value, Open> {
+    serde_json::from_str(&output).map_err(|_| "Rex's answer can't be read".into())
+}
+
+/// PIDs are only meaningful on the same host. Reject forwarded connections.
+fn local_server(identity: &Value, pid: u32) -> bool {
+    let path = &identity["principal"]["path"];
+    identity["pid"].as_u64() == Some(pid.into())
+        && text(identity, "/principal/transport") == Some("unix")
+        && (path.is_null() || path.as_array().is_some_and(Vec::is_empty))
+}
+
+/// macOS hides the environment of stock ssh and zsh. Rex knows the process
+/// it started for each terminal (often login). Only one local block may own
+/// the child of the Rex ancestor. The focused block is irrelevant.
+fn recover<S: System>(
+    asker: &Asker<'_, S>,
+    viewpoint: &Viewpoint<'_, S>,
+    programs: &[String],
+    ancestor: Option<u32>,
+    endpoint: Option<String>,
+) -> Result<(String, String), Open> {
+    let pid = ancestor.ok_or(NO_BLOCK)?;
+    let child = *viewpoint.lineage().last().ok_or(NO_BLOCK)?;
+    if viewpoint.system().process(child).ok_or(NO_BLOCK)?.parent != pid {
+        return Err(NO_BLOCK.into());
+    }
+    let mut who = vec!["--autostart=false"];
+    // Without a hint Rex uses its local default. Don't follow an inherited
+    // remote address when trying to identify a process on this machine.
+    let endpoint = endpoint.or_else(|| asker.system().variable("REX_SERVER"));
+    if let Some(address) = &endpoint {
+        if !address.starts_with("unix:///") {
+            return Err(NO_BLOCK.into());
+        }
+        who.extend(["--server", address]);
+    }
+    who.extend(["whoami", "--json"]);
+    let query = |args: &[&str]| parse(asker.run(Rex, programs, &[args]).pop().ok_or(NO_BLOCK)??);
+    let identity = query(&who)?;
+    let address = text(&identity, "/endpoint").ok_or(NO_BLOCK)?;
+    let host = text(&identity, "/host_id").ok_or(NO_BLOCK)?;
+    if !address.starts_with("unix:///") || !local_server(&identity, pid) {
+        return Err(NO_BLOCK.into());
+    }
+    let prefix = ["--autostart=false", "--server", address];
+    let sessions = query(&[&prefix[..], &["session", "ls", "--json"]].concat())?;
+    let sessions = sessions["sessions"].as_array().ok_or(NO_BLOCK)?;
+    // Bound the number of subprocesses as well as sharing the asker's deadline.
+    if sessions.len() > 32 {
+        return Err(NO_BLOCK.into());
+    }
+    let mut ids = Vec::new();
+    for session in sessions {
+        let id = text(session, "/session_id")
+            .filter(|s| s.starts_with("session:"))
+            .ok_or(NO_BLOCK)?;
+        let blocks =
+            query(&[&prefix[..], &["block", "ls", "--local", "-s", id, "--json"]].concat())?;
+        for block in blocks["blocks"].as_array().ok_or(NO_BLOCK)? {
+            if text(block, "/creator_name").ok_or(NO_BLOCK)? != "com.superlogical.terminal" {
+                continue;
+            }
+            if text(block, "/host_id") != Some(host) || ids.len() >= 128 {
+                return Err(NO_BLOCK.into());
+            }
+            let id = text(block, "/block_id")
+                .filter(|s| s.starts_with("block:"))
+                .ok_or(NO_BLOCK)?;
+            ids.push(id.to_owned());
+        }
+    }
+    let block = match_child(asker, programs, &prefix, &ids, child)?;
+    Ok((address.to_owned(), block))
+}
+
+/// Check every candidate, even after a match. Missing replies can't prove uniqueness.
+fn match_child<S: System>(
+    asker: &Asker<'_, S>,
+    programs: &[String],
+    prefix: &[&str],
+    ids: &[String],
+    child: u32,
+) -> Result<String, Open> {
+    let mut found = None;
+    for group in ids.chunks(4) {
+        let calls: Vec<_> = group
+            .iter()
+            .map(|id| [prefix, &["block", "call", "-b", id.as_str(), "process"]].concat())
+            .collect();
+        let args: Vec<_> = calls.iter().map(Vec::as_slice).collect();
+        for (id, reply) in group.iter().zip(asker.run(Rex, programs, &args)) {
+            let process = parse(reply?)?;
+            let root = process.get("child").ok_or(NO_BLOCK)?;
+            if root.is_null() || root["pid"].as_u64().ok_or(NO_BLOCK)? != u64::from(child) {
+                continue;
+            }
+            if found.is_some() {
+                return Err(NO_BLOCK.into());
+            }
+            found = Some(id);
+        }
+    }
+    Ok(found.ok_or(NO_BLOCK)?.clone())
 }
 
 fn read(block: &Value, clients: &Value, server: Result<&Value, &Open>) -> Result<Session, Open> {

@@ -228,8 +228,16 @@ passthrough is needed. Details that matter:
 - The answers for the "current client" (`display-message -p`) are guesses when
   several are attached, so we don't use them.
 
-**Rex.** Three calls: the block, the clients of its session, and the server, always
-with `--autostart=false`.
+**Rex.** When the server and block are known, detty asks for the block, the
+clients of its session, and the server. Every call uses `--autostart=false`.
+
+After loopback SSH, macOS can hide `REX_SERVER` and `REX_BLOCK` on the
+client side. If either is missing, detty verifies that a local Unix socket
+leads to the Rex process in the ancestry. It looks for exactly one local
+terminal block whose child is the next process down that chain, often
+`login`. This identifies the block. Its viewers still determine locality.
+An incomplete or ambiguous search gives no answer. The search shares the
+Rex time limit and stops above 32 sessions or 128 terminal blocks.
 
 - One app can have two connections with the same process, and only one describes
   itself. They count once.
