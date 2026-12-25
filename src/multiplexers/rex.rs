@@ -160,13 +160,20 @@ fn recover<S: System>(
         let id = text(session, "/session_id")
             .filter(|s| s.starts_with("session:"))
             .ok_or(NO_BLOCK)?;
-        let blocks =
-            query(&[&prefix[..], &["block", "ls", "--local", "-s", id, "--json"]].concat())?;
+        let list = [&prefix[..], &["block", "ls", "-s", id, "--json"]].concat();
+        // Rex 1.0.2 and older refuse `--local`, and list what is on other machines, too.
+        let blocks = match query(&[&list[..], &["--local"]].concat()) {
+            Err(Open::Unknown(_)) => query(&list)?,
+            answer => answer?,
+        };
         for block in blocks["blocks"].as_array().ok_or(NO_BLOCK)? {
             if text(block, "/creator_name").ok_or(NO_BLOCK)? != "com.superlogical.terminal" {
                 continue;
             }
-            if text(block, "/host_id") != Some(host) || ids.len() >= 128 {
+            if text(block, "/host_id").ok_or(NO_BLOCK)? != host {
+                continue;
+            }
+            if ids.len() >= 128 {
                 return Err(NO_BLOCK.into());
             }
             let id = text(block, "/block_id")
